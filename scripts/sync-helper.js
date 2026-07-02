@@ -498,6 +498,30 @@ function remoteBranchExists(stagingRoot, cfg) {
   return result.status === 0;
 }
 
+function currentHead(stagingRoot) {
+  const result = git(stagingRoot, ["rev-parse", "HEAD"], { allowFailure: true });
+  return result.status === 0 ? result.stdout.trim() : "";
+}
+
+function remoteBranchHead(stagingRoot, cfg) {
+  const result = git(stagingRoot, ["ls-remote", cfg.remoteName, `refs/heads/${cfg.branch}`], {
+    allowFailure: true
+  });
+  if (result.status !== 0 || !result.stdout.trim()) return "";
+  const firstLine = result.stdout.trim().split(/\r?\n/)[0] || "";
+  return firstLine.split(/\s+/)[0] || "";
+}
+
+function pushFailureOutput(result) {
+  return `${result.stderr || ""}${result.stdout ? `\n${result.stdout}` : ""}`.trim();
+}
+
+function remoteMatchesLocalHead(stagingRoot, cfg) {
+  const localHead = currentHead(stagingRoot);
+  if (!localHead) return false;
+  return remoteBranchHead(stagingRoot, cfg) === localHead;
+}
+
 function configureLargeFileStorage(stagingRoot, cfg) {
   if (!cfg.largeFileStorage) return [];
   const largeFiles = walkWorkingTreeFiles(stagingRoot)
@@ -529,7 +553,18 @@ function commitAndPush(stagingRoot, cfg, encryptedCount, lfsCount) {
     committed = true;
   }
 
-  git(stagingRoot, ["push", "-u", cfg.remoteName, cfg.branch], { allowFailure: false });
+  const push = git(stagingRoot, ["push", "-u", cfg.remoteName, cfg.branch], { allowFailure: true });
+  if (push.status !== 0) {
+    const output = pushFailureOutput(push);
+    if (remoteMatchesLocalHead(stagingRoot, cfg)) {
+      console.warn(
+        "git push returned an error after the remote branch was updated; treating sync as complete."
+      );
+      console.warn(output);
+    } else {
+      throw new Error(`${GIT} push -u ${cfg.remoteName} ${cfg.branch} failed: ${output}`);
+    }
+  }
   console.log(`sync complete: committed=${committed} encrypted_files=${encryptedCount} lfs_files=${lfsCount}`);
 }
 

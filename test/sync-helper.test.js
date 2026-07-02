@@ -199,6 +199,52 @@ run("git", ["clone", authorRemote, authorClone]);
 const configuredAuthor = run("git", ["log", "-1", "--format=%an <%ae>%n%cn <%ce>"], { cwd: authorClone }).stdout.trim();
 assert.strictEqual(configuredAuthor, "Kada Liao <kadaliao@gmail.com>\nKada Liao <kadaliao@gmail.com>");
 
+const verifiedPushRemote = path.join(tmp, "verified-push-remote.git");
+const verifiedPushClone = path.join(tmp, "verified-push-clone");
+const pushFailureWrapper = path.join(tmp, "git-push-failure-wrapper.js");
+run("git", ["init", "--bare", verifiedPushRemote]);
+write(pushFailureWrapper, `#!/usr/bin/env node
+const { spawnSync } = require("child_process");
+const args = process.argv.slice(2);
+const result = spawnSync(${JSON.stringify(realGit)}, args, {
+  cwd: process.cwd(),
+  env: process.env,
+  encoding: "utf8",
+  stdio: ["ignore", "pipe", "pipe"]
+});
+if (result.stdout) process.stdout.write(result.stdout);
+if (result.stderr) process.stderr.write(result.stderr);
+if (args[0] === "push") {
+  process.stderr.write("error: RPC failed; curl 56 Recv failure: Connection reset by peer\\n");
+  process.stderr.write("send-pack: unexpected disconnect while reading sideband packet\\n");
+  process.stderr.write("fatal: the remote end hung up unexpectedly\\n");
+  process.stderr.write("Everything up-to-date\\n");
+  process.exit(1);
+}
+process.exit(result.status == null ? 1 : result.status);
+`);
+fs.chmodSync(pushFailureWrapper, 0o755);
+write(path.join(graph, "pages", "TransientPush.md"), `tags:: encrypted\n- transient push verification ${Date.now()}\n`);
+const verifiedPushSync = run("node", [
+  helper,
+  "sync",
+  "--repo-url", verifiedPushRemote,
+  "--branch", "master",
+  "--age-path", age,
+  "--recipients-path", recipients,
+  "--encrypted-tags", "encrypted",
+  "--commit-message", "test verified push after connection reset",
+], {
+  cwd: graph,
+  env: {
+    LOGSEQ_GITHUB_SYNC_GIT: pushFailureWrapper,
+  },
+});
+assert.match(verifiedPushSync.stdout, /sync complete/);
+assert.match(verifiedPushSync.stderr, /remote branch was updated; treating sync as complete/);
+run("git", ["clone", verifiedPushRemote, verifiedPushClone]);
+assert(fs.existsSync(path.join(verifiedPushClone, "pages", "TransientPush.md")));
+
 const badGraph = path.join(tmp, "bad-graph");
 fs.mkdirSync(path.join(badGraph, "pages"), { recursive: true });
 run("git", ["init"], { cwd: badGraph });
