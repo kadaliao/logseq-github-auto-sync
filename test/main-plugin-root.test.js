@@ -13,6 +13,7 @@ function createContext(overrides = {}) {
   const uiItems = [];
   const providedUis = [];
   const styles = [];
+  const intervalFns = [];
   let readyPromise;
   let mainUIVisible = false;
   let showMainUICalls = 0;
@@ -34,7 +35,7 @@ function createContext(overrides = {}) {
         }
       };
     },
-    setInterval() { return 1; },
+    setInterval(fn) { intervalFns.push(fn); return intervalFns.length; },
     clearInterval() {},
     setTimeout(fn) { Promise.resolve().then(fn); return 1; },
     document: {
@@ -113,6 +114,7 @@ function createContext(overrides = {}) {
     messages,
     commands,
     uiItems,
+    intervalFns,
     providedUis,
     styles,
     get mainUIVisible() { return mainUIVisible; },
@@ -186,6 +188,7 @@ function latestToolbar(uiItems) {
   assert(context.logseq.settingsSchema.some((item) => item.key === "authorName"), "expected author name setting");
   assert(context.logseq.settingsSchema.some((item) => item.key === "authorEmail"), "expected author email setting");
   assert(context.logseq.settingsSchema.some((item) => item.key === "showDetailedLogs"), "expected detailed log setting");
+  assert(context.logseq.settingsSchema.some((item) => item.key === "quietAutoSyncFailures"), "expected quiet auto-sync failure setting");
 
   const lastLogCommand = commands.find((item) => item.command.key === "github-auto-sync-last-log");
   lastLogCommand.handler();
@@ -308,6 +311,35 @@ function latestToolbar(uiItems) {
   assert(
     /github-auto-sync-history-row failed[\s\S]*github-auto-sync-history-icon">❌/.test(latestToolbar(failed.uiItems).item.template),
     "expected failed sync history entries to use the failed icon"
+  );
+
+  const quietNetworkFailure = createContext({
+    settings: { autoSync: true },
+    fetchResult: {
+      exitCode: 1,
+      stdout: "",
+      stderr:
+        "/usr/bin/git push -u origin master failed: fatal: unable to access 'https://github.com/kadaliao/logseq-graph.git/': LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com"
+    }
+  });
+  await quietNetworkFailure.readyPromise;
+  assert.strictEqual(quietNetworkFailure.intervalFns.length, 1, "expected auto sync timer to be scheduled");
+  quietNetworkFailure.intervalFns[0]();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert(
+    !quietNetworkFailure.messages.some((item) => item.type === "error"),
+    "expected timer network failure to avoid error popups"
+  );
+  assert(
+    !quietNetworkFailure.messages.some((item) => item.message.includes("SSL_ERROR_SYSCALL")),
+    "expected timer network failure to avoid noisy git output in popups"
+  );
+  quietNetworkFailure.context.logseq.model.githubAutoSyncHistory();
+  const quietNetworkFailureTemplate = latestToolbar(quietNetworkFailure.uiItems).item.template;
+  assert(
+    /github-auto-sync-history-row warning[\s\S]*github-auto-sync-history-icon">⚠️/.test(quietNetworkFailureTemplate) &&
+      quietNetworkFailureTemplate.includes("GitHub is temporarily unreachable"),
+    "expected timer network failure to be recorded as a quiet warning"
   );
 
   console.log("main plugin root tests passed");

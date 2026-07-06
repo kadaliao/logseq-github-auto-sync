@@ -171,6 +171,13 @@
       default: false,
       title: "Show detailed sync logs",
       description: "Show command output in sync popups. Keep this off for quieter notifications."
+    },
+    {
+      key: "quietAutoSyncFailures",
+      type: "boolean",
+      default: true,
+      title: "Quiet auto-sync network failures",
+      description: "For timed, startup, and shutdown syncs, keep retryable network failures in history instead of showing error popups."
     }
   ];
 
@@ -196,6 +203,98 @@
     if (!match) return "GitHub staging sync complete.";
     const committed = match[1] === "true" ? "committed changes" : "no changes to commit";
     return `GitHub staging sync complete: ${committed}, encrypted ${match[2]} file(s), LFS ${match[3]} file(s).`;
+  }
+
+  function errorMessage(error) {
+    return core.redactGitOutput(error && error.message ? error.message : error);
+  }
+
+  function isAutomaticTrigger(trigger) {
+    return ["timer", "startup", "shutdown"].includes(String(trigger || ""));
+  }
+
+  function includesAny(value, patterns) {
+    return patterns.some((pattern) => value.includes(pattern));
+  }
+
+  function classifySyncFailure(error) {
+    const raw = errorMessage(error);
+    const lower = raw.toLowerCase();
+    const detail = raw.slice(0, 180);
+
+    if (
+      includesAny(lower, [
+        "broken pipe",
+        "ssl_error_syscall",
+        "connection reset by peer",
+        "recv failure",
+        "send failure",
+        "unable to access",
+        "could not resolve host",
+        "failed to connect",
+        "operation timed out",
+        "connection timed out",
+        "network is unreachable",
+        "unexpected disconnect",
+        "remote end hung up unexpectedly"
+      ])
+    ) {
+      return {
+        status: "warning",
+        icon: "⚠",
+        label: "GitHub temporarily unreachable",
+        summary: "GitHub is temporarily unreachable. Sync will retry later.",
+        detail,
+        notifyType: "warning",
+        quietAuto: true
+      };
+    }
+
+    if (
+      includesAny(lower, [
+        "cannot lock ref",
+        "remote rejected",
+        "fetch first",
+        "non-fast-forward",
+        "stale info"
+      ])
+    ) {
+      return {
+        status: "warning",
+        icon: "⚠",
+        label: "GitHub changed during sync",
+        summary: "GitHub changed during sync. Retry will rebuild from the latest remote snapshot.",
+        detail,
+        notifyType: "warning",
+        quietAuto: true
+      };
+    }
+
+    if (lower.includes("local sync server is not reachable")) {
+      return {
+        status: "warning",
+        icon: "⚠",
+        label: "Local sync server unavailable",
+        summary: "Local sync server is not reachable. Start the helper server, then try again.",
+        detail,
+        notifyType: "warning",
+        quietAuto: false
+      };
+    }
+
+    return {
+      status: "failed",
+      icon: "❌",
+      label: "GitHub staging sync failed",
+      summary: raw.slice(0, 180),
+      detail,
+      notifyType: "error",
+      quietAuto: false
+    };
+  }
+
+  function shouldQuietFailure(trigger, cfg, failure) {
+    return cfg.quietAutoSyncFailures !== false && isAutomaticTrigger(trigger) && failure.quietAuto;
   }
 
   function sourceGraphStatus(result) {
@@ -431,7 +530,9 @@
 
     syncPromise = (async () => {
       try {
-        notify(`GitHub Auto Sync: Sync started (${trigger || "manual"}).`, "info");
+        if (!isAutomaticTrigger(trigger)) {
+          notify(`GitHub Auto Sync: Sync started (${trigger || "manual"}).`, "info");
+        }
         const result = await runHelper("sync", cfg);
         lastStatus = `Last encrypted sync: ${new Date().toLocaleString()} (${trigger || "manual"})`;
         rememberLog(lastStatus, result);
@@ -453,21 +554,25 @@
         notify(cfg.showDetailedLogs && output ? `${syncSummary(result)}\n${output}` : syncSummary(result), "success");
         showMenu();
       } catch (error) {
-        lastStatus = `Last encrypted sync failed: ${new Date().toLocaleString()}`;
-        lastLog = `${lastStatus}\n${core.redactGitOutput(error && error.message ? error.message : error)}`.slice(0, 4000);
+        const failure = classifySyncFailure(error);
+        const quietFailure = shouldQuietFailure(trigger, cfg, failure);
+        lastStatus = `Last encrypted sync ${failure.status === "failed" ? "failed" : "warning"}: ${new Date().toLocaleString()}`;
+        lastLog = `${lastStatus}\n${errorMessage(error)}`.slice(0, 4000);
         statusPanel.sync = {
-          icon: "❌",
-          label: "GitHub staging sync failed",
-          detail: core.redactGitOutput(error && error.message ? error.message : error).slice(0, 180)
+          icon: failure.icon,
+          label: failure.label,
+          detail: failure.summary
         };
         rememberHistory({
           time: new Date().toLocaleString(),
           trigger: trigger || "manual",
-          status: "failed",
-          summary: core.redactGitOutput(error && error.message ? error.message : error).slice(0, 180)
+          status: failure.status,
+          summary: failure.summary
         });
-        notify(lastLog, "error");
-        showMenu();
+        if (!quietFailure) {
+          notify(cfg.showDetailedLogs && failure.detail ? `${failure.summary}\n${failure.detail}` : failure.summary, failure.notifyType);
+          showMenu();
+        }
         throw error;
       } finally {
         syncPromise = null;

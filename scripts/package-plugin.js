@@ -26,6 +26,7 @@ const FILES = [
 ];
 
 const DIRS = [
+  "assets",
   "dist",
   "scripts",
 ];

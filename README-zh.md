@@ -11,6 +11,21 @@
 - 📦 支持 Git LFS（大文件）
 - ⏰ 可配置间隔的自动同步
 - 🛡️ 无硬编码路径，适用于任意 Logseq 图库
+- 🔕 默认静默处理可重试的自动同步网络失败
+
+## 截图
+
+工具栏菜单：
+
+![GitHub Auto Sync 工具栏菜单](assets/screenshots/toolbar-menu.png)
+
+状态面板：
+
+![GitHub Auto Sync 状态面板](assets/screenshots/status-panel.png)
+
+最近成功同步历史：
+
+![GitHub Auto Sync 成功同步历史](assets/screenshots/sync-history.png)
 
 ## 快速开始
 
@@ -82,7 +97,7 @@ tags:: encrypted
 
 ### 同步
 
-点击工具栏中的 🔒 图标，或使用命令面板：
+点击工具栏中的 GitHub Auto Sync 图标，或使用命令面板：
 
 ```
 GitHub Auto Sync: encrypted sync now
@@ -90,9 +105,9 @@ GitHub Auto Sync: encrypted sync now
 
 加密后的笔记会保存为 ASCII armored age 文本，因此 GitHub 会把加密的 `.md` 当作文本密文展示，而不是二进制文件。
 
-工具栏只保留一个 🔒 入口。点击后会打开状态面板，里面显示当前同步状态、原始图库 Git 状态、最近历史、同步按钮和设置入口。
+工具栏只保留一个 GitHub Auto Sync 入口。点击后会打开紧凑菜单，里面显示当前同步状态、最近历史、同步按钮和设置入口。
 
-插件会立刻显示开始提示，并在 helper 完成后显示同步摘要。排查问题时可以使用：
+手动同步会显示开始提示，并在 helper 完成后显示同步摘要。定时、启动、关闭时触发的自动同步默认会静默处理可重试网络失败；这些失败会作为警告记录到最近历史中，短时间断网不会堆出一屏错误弹窗。排查问题时可以使用：
 
 ```
 GitHub Auto Sync: show last sync log
@@ -100,7 +115,7 @@ GitHub Auto Sync: show recent sync history
 GitHub Auto Sync: show encryption status
 ```
 
-状态面板会区分 **GitHub staging sync** 和原始图库自己的 Git 工作区。同步可以成功推送到 GitHub，但原始图库 Git 仍有未提交文件；这种情况会显示为警告，而不是普通成功。
+普通面板和历史会聚焦 **GitHub staging sync**。包含原始图库 Git 工作区状态在内的完整 helper 输出，仍然可以通过 last sync log 命令查看，方便需要时排查细节。
 
 ## 插件设置
 
@@ -116,6 +131,7 @@ GitHub Auto Sync: show encryption status
 | `authorName` | 留空 | Git commit 作者名。留空时依次读取图库仓库的 `git config user.name`、全局 Git 配置 |
 | `authorEmail` | 留空 | Git commit 作者邮箱。留空时依次读取图库仓库的 `git config user.email`、全局 Git 配置 |
 | `showDetailedLogs` | `false` | 在同步弹窗中显示命令输出 |
+| `quietAutoSyncFailures` | `true` | 将可重试的自动同步网络失败记录到历史中，而不是显示错误弹窗 |
 
 提交作者设置是可选的。两项都留空时，helper 会优先使用 Logseq 图库目录的 Git 配置，其次使用全局 Git 配置，最后才回退到插件默认值。
 

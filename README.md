@@ -11,6 +11,21 @@ Encrypt and sync your Logseq graph to GitHub with automatic secret scanning.
 - 📦 Git LFS support for large files
 - ⏰ Auto-sync with configurable intervals
 - 🛡️ Works with any Logseq graph (no hardcoded paths)
+- 🔕 Keeps retryable auto-sync network failures quiet by default
+
+## Screenshots
+
+Toolbar menu:
+
+![GitHub Auto Sync toolbar menu](assets/screenshots/toolbar-menu.png)
+
+Status panel:
+
+![GitHub Auto Sync status panel](assets/screenshots/status-panel.png)
+
+Recent successful sync history:
+
+![GitHub Auto Sync successful sync history](assets/screenshots/sync-history.png)
 
 ## Quick Start
 
@@ -79,7 +94,7 @@ Or inline: `#encrypted`
 
 ### Sync
 
-Click 🔒 in the toolbar or use Command Palette:
+Click the GitHub Auto Sync toolbar icon or use Command Palette:
 
 ```
 GitHub Auto Sync: encrypted sync now
@@ -87,9 +102,9 @@ GitHub Auto Sync: encrypted sync now
 
 Encrypted notes are stored as ASCII-armored age text, so GitHub can render the encrypted `.md` files as text instead of binary blobs.
 
-The toolbar uses one 🔒 entry. Click it to open a status panel with current sync state, source graph Git state, recent history, sync action, and settings.
+The toolbar uses one GitHub Auto Sync entry. Click it to open a compact menu with current sync state, recent history, sync action, and settings.
 
-The plugin shows a start notification immediately and a completion summary when the helper finishes. For troubleshooting, use:
+Manual sync shows a start notification and a completion summary. Timed/startup/shutdown syncs keep retryable network failures quiet by default; those failures are recorded in recent history as warnings so a short offline period does not create a stack of error popups. For troubleshooting, use:
 
 ```
 GitHub Auto Sync: show last sync log
@@ -97,7 +112,7 @@ GitHub Auto Sync: show recent sync history
 GitHub Auto Sync: show encryption status
 ```
 
-The panel separates **GitHub staging sync** from the original graph's own Git working tree. A sync can finish successfully while the source graph Git still has local uncommitted files; that state is shown as a warning instead of a plain success.
+The normal panel and history stay focused on **GitHub staging sync**. The full helper output, including the original graph's own Git working tree status, remains available from the last sync log command when you need to debug details.
 
 ## Settings
 
@@ -113,6 +128,7 @@ The panel separates **GitHub staging sync** from the original graph's own Git wo
 | `authorName` | empty | Commit author name. Empty means load from the graph repo's `git config user.name`, then global git config |
 | `authorEmail` | empty | Commit author email. Empty means load from the graph repo's `git config user.email`, then global git config |
 | `showDetailedLogs` | `false` | Show command output in sync popups |
+| `quietAutoSyncFailures` | `true` | Keep retryable auto-sync network failures in history instead of showing error popups |
 
 Commit author settings are optional. If both fields are empty, the helper uses the Logseq graph's Git config first, then your global Git config, and finally falls back to the plugin default.
 

@@ -37,6 +37,9 @@ try {
     "logseq-github-auto-sync/package.json",
     "logseq-github-auto-sync/plugin.json",
     "logseq-github-auto-sync/README.md",
+    "logseq-github-auto-sync/assets/screenshots/toolbar-menu.png",
+    "logseq-github-auto-sync/assets/screenshots/status-panel.png",
+    "logseq-github-auto-sync/assets/screenshots/sync-history.png",
     "logseq-github-auto-sync/scripts/sync-helper.js",
     "logseq-github-auto-sync/scripts/sync-server.js",
   ];
