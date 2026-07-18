@@ -62,7 +62,7 @@ fs.writeFileSync(perfRecipients, recipientsOutput.trim());
 
 console.log("Running performance sync...");
 const startTime = Date.now();
-const result = execSync(`node ${helper} sync --repo-url ${perfRemote} --age-path ${age} --recipients-path ${perfRecipients} --encrypted-tags encrypted --lfs-threshold-bytes 1024`, {
+const result = execSync(`node ${helper} sync --repo-url ${perfRemote} --age-path ${age} --recipients-path ${perfRecipients} --identity-path ${perfIdentity} --encrypted-tags encrypted --lfs-threshold-bytes 1024`, {
   cwd: perfGraph,
   encoding: "utf8",
   maxBuffer: 50 * 1024 * 1024
@@ -88,7 +88,7 @@ execSync("git commit -m 'init'", { cwd: emptyGraph, stdio: "pipe" });
 
 const emptyRemote = path.join(emptyTmp, "remote.git");
 execSync(`git init --bare ${emptyRemote}`, { stdio: "pipe" });
-const emptyResult = execSync(`node ${helper} sync --repo-url ${emptyRemote} --age-path ${age} --recipients-path ${perfRecipients} --encrypted-tags encrypted`, {
+const emptyResult = execSync(`node ${helper} sync --repo-url ${emptyRemote} --age-path ${age} --recipients-path ${perfRecipients} --identity-path ${perfIdentity} --encrypted-tags encrypted`, {
   cwd: emptyGraph,
   encoding: "utf8"
 });
@@ -110,7 +110,7 @@ execSync("git commit -m 'init'", { cwd: specialGraph, stdio: "pipe" });
 
 const specialRemote = path.join(specialTmp, "remote.git");
 execSync(`git init --bare ${specialRemote}`, { stdio: "pipe" });
-const specialResult = execSync(`node ${helper} sync --repo-url ${specialRemote} --age-path ${age} --recipients-path ${perfRecipients} --encrypted-tags encrypted`, {
+const specialResult = execSync(`node ${helper} sync --repo-url ${specialRemote} --age-path ${age} --recipients-path ${perfRecipients} --identity-path ${perfIdentity} --encrypted-tags encrypted`, {
   cwd: specialGraph,
   encoding: "utf8"
 });

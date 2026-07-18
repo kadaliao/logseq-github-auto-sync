@@ -61,7 +61,7 @@ write(path.join(graph, "pages", "Secret.md"), `tags:: encrypted\n- api_key = ${s
 write(path.join(graph, "pages", "Public.md"), "- hello public note\n");
 write(path.join(graph, "journals", "2026_05_22.md"), "- plain journal\n");
 write(path.join(graph, "assets", "config.yaml"), `api_key: ${secret}\n`);
-write(path.join(graph, "assets", "large.bin"), "x".repeat(128));
+write(path.join(graph, "assets", "large.bin"), "x".repeat(2048));
 run("git", ["add", "pages", "journals", "assets"], { cwd: graph });
 run("git", ["commit", "-m", "source graph"], { cwd: graph });
 
@@ -79,7 +79,7 @@ const sync = run("node", [
   "--recipients-path", recipients,
   "--identity-path", identity,
   "--encrypted-tags", "encrypted",
-  "--lfs-threshold-bytes", "64",
+  "--lfs-threshold-bytes", "1024",
   "--commit-message", "test encrypted sync",
 ], { cwd: graph });
 assert.match(sync.stdout, /sync complete/);
@@ -96,7 +96,7 @@ const staleLockSync = run("node", [
   "--recipients-path", recipients,
   "--identity-path", identity,
   "--encrypted-tags", "encrypted",
-  "--lfs-threshold-bytes", "64",
+  "--lfs-threshold-bytes", "1024",
   "--commit-message", "test stale lock cleanup",
 ], { cwd: graph });
 assert.match(staleLockSync.stdout, /removed stale git index lock/);
@@ -122,7 +122,7 @@ const repeatSync = run("node", [
   "--recipients-path", recipients,
   "--identity-path", identity,
   "--encrypted-tags", "encrypted",
-  "--lfs-threshold-bytes", "64",
+  "--lfs-threshold-bytes", "1024",
   "--commit-message", "test encrypted sync repeat",
 ], {
   cwd: graph,
