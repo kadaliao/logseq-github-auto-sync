@@ -1,12 +1,9 @@
 {
   "id": "logseq-github-auto-sync",
   "name": "GitHub Auto Sync",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Encrypted two-way GitHub sync for Logseq with safe three-way merging and secret scanning.",
-  "author": {
-    "name": "Kada Liao",
-    "url": "https://github.com/kadaliao"
-  },
+  "author": "Kada Liao",
   "main": "dist/index.html",
   "logo": "icon.svg",
   "effect": true,

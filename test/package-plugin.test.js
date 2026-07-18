@@ -8,6 +8,7 @@ const pluginRoot = path.resolve(__dirname, "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "logseq-package-test-"));
 const outDir = path.join(tmp, "release output");
 const pkg = require(path.join(pluginRoot, "package.json"));
+const pluginMetadata = require(path.join(pluginRoot, "plugin.json"));
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -22,6 +23,9 @@ function run(command, args, options = {}) {
 }
 
 try {
+  assert.strictEqual(typeof pkg.author, "string", "package.json author must be renderable by Logseq");
+  assert.strictEqual(typeof pluginMetadata.author, "string", "plugin.json author must be renderable by Logseq");
+
   const result = run("node", ["scripts/package-plugin.js", "--out", outDir]);
   assert.match(result.stdout, new RegExp(`created .+logseq-github-auto-sync-${pkg.version.replace(/\./g, "\\.")}\\.zip`));
 
@@ -47,6 +51,10 @@ try {
   for (const entry of requiredEntries) {
     assert(listing.includes(entry), `missing zip entry: ${entry}`);
   }
+  const packagedPackage = JSON.parse(run("unzip", ["-p", zipPath, "logseq-github-auto-sync/package.json"]).stdout);
+  const packagedPlugin = JSON.parse(run("unzip", ["-p", zipPath, "logseq-github-auto-sync/plugin.json"]).stdout);
+  assert.strictEqual(typeof packagedPackage.author, "string", "packaged package.json author must be a string");
+  assert.strictEqual(typeof packagedPlugin.author, "string", "packaged plugin.json author must be a string");
   assert(!listing.some((entry) => entry.includes("/test/")), "release zip should not include tests");
   assert(!listing.some((entry) => entry.includes("/.git/")), "release zip should not include git metadata");
 
