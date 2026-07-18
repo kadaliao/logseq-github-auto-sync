@@ -333,11 +333,48 @@ function writeConflictReport(stateRoot, conflicts, baseline) {
   return path.join(conflictRoot, "report.json");
 }
 
-function buildMergedSnapshot(localRoot, remoteRoot, mergedRoot, stagingRoot, baseline, stateRoot, cfg) {
+function collectIgnoredPaths(repoRoots, candidatePaths) {
+  const ignored = new Set();
+  if (candidatePaths.length === 0) return ignored;
+  const input = Buffer.from(`${candidatePaths.join("\0")}\0`);
+  for (const repoRoot of repoRoots) {
+    const inside = git(repoRoot, ["rev-parse", "--is-inside-work-tree"], { allowFailure: true });
+    if (inside.status !== 0) continue;
+    const result = git(repoRoot, ["check-ignore", "--stdin", "-z"], {
+      allowFailure: true,
+      encoding: null,
+      input
+    });
+    const output = Buffer.isBuffer(result.stdout) ? result.stdout.toString("utf8") : String(result.stdout || "");
+    output.split("\0").filter(Boolean).forEach((rel) => ignored.add(rel));
+  }
+  return ignored;
+}
+
+function filterManifest(files, ignoredPaths) {
+  return Object.fromEntries(Object.entries(files || {}).filter(([rel]) => !ignoredPaths.has(rel)));
+}
+
+function removeIgnoredSnapshotFiles(root, ignoredPaths) {
+  for (const rel of ignoredPaths) fs.rmSync(path.join(root, rel), { recursive: true, force: true });
+}
+
+function buildMergedSnapshot(
+  localRoot,
+  remoteRoot,
+  mergedRoot,
+  stagingRoot,
+  baseline,
+  stateRoot,
+  cfg,
+  localFilesAll,
+  remoteFilesAll,
+  ignoredPaths
+) {
   copySnapshot(localRoot, mergedRoot);
-  const baseFiles = baseline ? baseline.files : {};
-  const localFiles = mergeCore.createManifest(localRoot);
-  const remoteFiles = mergeCore.createManifest(remoteRoot);
+  const baseFiles = baseline ? filterManifest(baseline.files, ignoredPaths) : {};
+  const localFiles = filterManifest(localFilesAll, ignoredPaths);
+  const remoteFiles = filterManifest(remoteFilesAll, ignoredPaths);
   const plan = mergeCore.planThreeWayMerge(baseFiles, localFiles, remoteFiles);
   const mergeInputsRoot = path.join(path.dirname(mergedRoot), "merge-inputs");
   const conflicts = [];
@@ -384,7 +421,9 @@ function buildMergedSnapshot(localRoot, remoteRoot, mergedRoot, stagingRoot, bas
 
   return {
     localFiles,
-    mergedFiles: mergeCore.createManifest(mergedRoot),
+    remoteFiles,
+    mergedFiles: mergeCore.createManifest(mergedRoot, { ignoredPaths }),
+    ignoredPaths,
     pulled,
     deleted,
     autoMerged
@@ -863,6 +902,13 @@ function commandSync(cfg) {
     copySnapshot(graphRoot, localRoot);
     copySnapshot(stagingRoot, remoteRoot);
     const remoteDecrypted = decryptWorkingTree(remoteRoot, cfg);
+    const localFilesAll = mergeCore.createManifest(localRoot);
+    const remoteFilesAll = mergeCore.createManifest(remoteRoot);
+    const candidatePaths = Array.from(new Set([
+      ...Object.keys(localFilesAll),
+      ...Object.keys(remoteFilesAll)
+    ])).sort();
+    const ignoredPaths = collectIgnoredPaths([graphRoot, stagingRoot], candidatePaths);
 
     const baseline = readBaseline(stateRoot, stagingRoot, cfg);
     const mergeResult = buildMergedSnapshot(
@@ -872,7 +918,10 @@ function commandSync(cfg) {
       stagingRoot,
       baseline,
       stateRoot,
-      cfg
+      cfg,
+      localFilesAll,
+      remoteFilesAll,
+      ignoredPaths
     );
     const applyResult = applyMergedSnapshot(
       graphRoot,
@@ -882,9 +931,9 @@ function commandSync(cfg) {
       stateRoot
     );
 
-    const remoteFiles = mergeCore.createManifest(remoteRoot);
-    if (!remoteHeadBefore || !mergeCore.manifestMatches(mergeResult.mergedFiles, remoteFiles)) {
+    if (!remoteHeadBefore || !mergeCore.manifestMatches(mergeResult.mergedFiles, mergeResult.remoteFiles)) {
       copySnapshot(mergedRoot, stagingRoot);
+      removeIgnoredSnapshotFiles(stagingRoot, mergeResult.ignoredPaths);
       const encrypted = encryptTaggedFiles(stagingRoot, cfg);
       const encryptedAssets = encryptLikelySecretAssets(stagingRoot, cfg);
       const remainingHits = scanLikelySecrets(stagingRoot, { encryptedTags: cfg.encryptedTags });
@@ -902,7 +951,8 @@ function commandSync(cfg) {
     console.log(sourceStatus);
     console.log(
       `graph update: pulled_files=${mergeResult.pulled} deleted_files=${applyResult.deleted} ` +
-      `auto_merged_files=${mergeResult.autoMerged} remote_decrypted_files=${remoteDecrypted.length}`
+      `auto_merged_files=${mergeResult.autoMerged} remote_decrypted_files=${remoteDecrypted.length} ` +
+      `ignored_files=${mergeResult.ignoredPaths.size}`
     );
     if (applyResult.rollbackRoot) console.log(`local rollback: ${applyResult.rollbackRoot}`);
     console.log(

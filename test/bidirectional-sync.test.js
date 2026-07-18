@@ -58,6 +58,7 @@ try {
   run(ageKeygen, ["-o", identity]);
   fs.writeFileSync(recipients, run(ageKeygen, ["-y", identity]).stdout);
 
+  write(path.join(graphA, ".gitignore"), "logseq/bak/\n");
   write(path.join(graphA, "pages", "Secret.md"), `tags:: encrypted\n- api_key = sk-${"a".repeat(28)}\n`);
   write(path.join(graphA, "pages", "Merge.md"), "- first: original\n- middle: stable\n- last: original\n");
   write(path.join(graphA, "pages", "Conflict.md"), "- value: original\n");
@@ -82,6 +83,17 @@ try {
   const deleteSync = sync(graphA);
   assert.match(deleteSync.stdout, /deleted_files=1/);
   assert(!fs.existsSync(path.join(graphA, "pages", "RemoteOnly.md")));
+
+  const ignoredBackup = path.join(graphA, "logseq", "bak", "ignored.md");
+  write(ignoredBackup, "- local Logseq backup\n");
+  const headBeforeIgnoredSync = run("git", ["--git-dir", remote, "rev-parse", "master"]).stdout.trim();
+  const ignoredSync = sync(graphA);
+  assert.match(ignoredSync.stdout, /committed=false/);
+  assert.match(ignoredSync.stdout, /ignored_files=1/);
+  assert(fs.existsSync(ignoredBackup), "ignored local files must never be deleted by remote sync");
+  assert.strictEqual(run("git", ["--git-dir", remote, "rev-parse", "master"]).stdout.trim(), headBeforeIgnoredSync);
+  const baselineAfterIgnoredSync = JSON.parse(fs.readFileSync(path.join(graphA, ".logseq-github-auto-sync", "baseline-v1.json"), "utf8"));
+  assert(!baselineAfterIgnoredSync.files["logseq/bak/ignored.md"]);
 
   write(path.join(graphA, "pages", "Merge.md"), "- first: original\n- middle: stable\n- last: device A\n");
   write(path.join(graphB, "pages", "Merge.md"), "- first: device B\n- middle: stable\n- last: original\n");

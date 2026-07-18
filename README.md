@@ -10,6 +10,7 @@ Encrypt and synchronize your Logseq graph across devices through GitHub with aut
 - 🔄 Fetches, decrypts, and three-way merges remote changes before any push
 - 🛑 Stops without changing GitHub when both devices modify the same content
 - ↩️ Creates local rollback copies before applying remote changes
+- 🚫 Keeps Git-ignored local files out of baselines, scans, and remote deletion handling
 - 🔍 Scans for secrets (API keys, tokens, passwords) before push
 - 📦 Git LFS support for large files
 - ⏰ Auto-sync with configurable intervals

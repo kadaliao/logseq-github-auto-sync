@@ -51,6 +51,7 @@ function entryFor(file) {
 
 function createManifest(root, options = {}) {
   const excludedRoots = new Set(options.excludedRoots || [".git", ".logseq-github-auto-sync"]);
+  const ignoredPaths = options.ignoredPaths || new Set();
   const files = {};
   if (!fs.existsSync(root)) return files;
 
@@ -61,6 +62,7 @@ function createManifest(root, options = {}) {
       const full = path.join(current, dirent.name);
       const rel = relativePath(root, full);
       if (!rel.includes("/") && excludedRoots.has(rel)) continue;
+      if (ignoredPaths.has(rel)) continue;
       if (dirent.isDirectory()) {
         stack.push(full);
         continue;
