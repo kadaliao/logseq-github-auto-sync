@@ -7,11 +7,16 @@ const path = require("path");
 const crypto = require("crypto");
 const { spawnSync } = require("child_process");
 const core = require("../dist/sync-core.js");
+const mergeCore = require("./sync-merge.js");
 
 const AGE_HEADER = "age-encryption.org/v1";
 const AGE_ARMOR_HEADER = "-----BEGIN AGE ENCRYPTED FILE-----";
 const STATE_DIR = ".logseq-github-auto-sync";
 const STAGING_DIR = "sync-repo";
+const BASELINE_FILE = "baseline-v1.json";
+const RUNS_DIR = "runs";
+const CONFLICTS_DIR = "conflicts";
+const ROLLBACKS_DIR = "rollbacks";
 const DEFAULT_AUTHOR_NAME = "Logseq GitHub Auto Sync";
 const DEFAULT_AUTHOR_EMAIL = "logseq-github-auto-sync.local";
 const GIT = process.env.LOGSEQ_GITHUB_SYNC_GIT || "git";
@@ -44,9 +49,16 @@ function atomicRename(src, dest) {
   }
 }
 
+class SyncError extends Error {
+  constructor(message, exitCode = 1) {
+    super(core.redactGitOutput(message));
+    this.name = "SyncError";
+    this.exitCode = exitCode;
+  }
+}
+
 function fail(message, code = 1) {
-  console.error(core.redactGitOutput(message));
-  process.exit(code);
+  throw new SyncError(message, code);
 }
 
 function expandHome(value) {
@@ -75,9 +87,10 @@ function parseArgs(argv) {
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd || process.cwd(),
-    encoding: options.encoding || "utf8",
+    encoding: Object.prototype.hasOwnProperty.call(options, "encoding") ? options.encoding : "utf8",
     maxBuffer: options.maxBuffer || 20 * 1024 * 1024,
-    env: Object.assign({}, process.env, options.env || {})
+    env: Object.assign({}, process.env, options.env || {}),
+    input: options.input
   });
 
   if (result.error && !options.allowFailure) {
@@ -149,23 +162,279 @@ function ensureFile(filePath, label) {
   if (!filePath || !fs.existsSync(filePath)) fail(`${label} does not exist: ${filePath}`);
 }
 
-function ensureDir(dir) {
-  fs.mkdirSync(dir, { recursive: true });
+function ensureDir(dir, mode) {
+  fs.mkdirSync(dir, { recursive: true, mode: mode || 0o755 });
+  if (mode) fs.chmodSync(dir, mode);
 }
 
-function copyGraphToStaging(graphRoot, stagingRoot) {
-  ensureDir(stagingRoot);
+function copySnapshot(sourceRoot, destinationRoot) {
+  ensureDir(destinationRoot);
   const result = run(RSYNC, [
     "-a",
     "--delete",
     "--exclude=.git",
     `--exclude=${STATE_DIR}`,
-    `${graphRoot.replace(/\/$/, "")}/`,
-    `${stagingRoot.replace(/\/$/, "")}/`
+    `${sourceRoot.replace(/\/$/, "")}/`,
+    `${destinationRoot.replace(/\/$/, "")}/`
   ], { allowFailure: true });
   if (result.status !== 0) {
     fail(`rsync failed: ${(result.stderr || result.stdout || "").trim()}`);
   }
+}
+
+function atomicWriteJson(file, value) {
+  ensureDir(path.dirname(file), 0o700);
+  const tmp = `${file}.tmp-${generateTempSuffix()}`;
+  try {
+    fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+    fs.chmodSync(file, 0o600);
+  } catch (error) {
+    cleanupTempFiles(tmp);
+    throw error;
+  }
+}
+
+function baselinePath(stateRoot) {
+  return path.join(stateRoot, BASELINE_FILE);
+}
+
+function readBaseline(stateRoot, stagingRoot, cfg) {
+  const file = baselinePath(stateRoot);
+  if (!fs.existsSync(file)) return null;
+  try {
+    const baseline = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (
+      baseline.version !== 1 ||
+      baseline.repoUrl !== cfg.repoUrl ||
+      baseline.remoteName !== cfg.remoteName ||
+      baseline.branch !== cfg.branch ||
+      !baseline.remoteHead ||
+      !baseline.files
+    ) return null;
+    const commit = git(stagingRoot, ["cat-file", "-e", `${baseline.remoteHead}^{commit}`], { allowFailure: true });
+    return commit.status === 0 ? baseline : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function saveBaseline(stateRoot, cfg, remoteHead, files) {
+  atomicWriteJson(baselinePath(stateRoot), {
+    version: 1,
+    repoUrl: cfg.repoUrl,
+    remoteName: cfg.remoteName,
+    branch: cfg.branch,
+    remoteHead,
+    savedAt: new Date().toISOString(),
+    files
+  });
+}
+
+function acquireSyncLock(stateRoot) {
+  ensureDir(stateRoot, 0o700);
+  const lock = path.join(stateRoot, "sync.lock");
+  try {
+    const fd = fs.openSync(lock, "wx", 0o600);
+    fs.writeFileSync(fd, `${process.pid} ${new Date().toISOString()}\n`);
+    fs.closeSync(fd);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    const ageMs = Date.now() - fs.statSync(lock).mtimeMs;
+    if (ageMs > 6 * 60 * 60 * 1000) {
+      fs.rmSync(lock, { force: true });
+      return acquireSyncLock(stateRoot);
+    }
+    fail("another encrypted sync is already running; wait for it to finish");
+  }
+  return () => fs.rmSync(lock, { force: true });
+}
+
+function copyEntryAtomic(source, destination) {
+  ensureDir(path.dirname(destination));
+  const tmp = `${destination}.sync-tmp-${generateTempSuffix()}`;
+  cleanupTempFiles(tmp);
+  try {
+    const stat = fs.lstatSync(source);
+    if (stat.isSymbolicLink()) {
+      fs.symlinkSync(fs.readlinkSync(source), tmp);
+    } else {
+      fs.copyFileSync(source, tmp);
+      fs.chmodSync(tmp, stat.mode & 0o777);
+    }
+    fs.renameSync(tmp, destination);
+  } catch (error) {
+    cleanupTempFiles(tmp);
+    throw error;
+  }
+}
+
+function entryAt(root, rel) {
+  try {
+    return mergeCore.entryFor(path.join(root, rel));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function materializeBaseFile(stagingRoot, baseline, rel, destination, cfg) {
+  const result = git(stagingRoot, ["show", `${baseline.remoteHead}:${rel}`], {
+    allowFailure: true,
+    encoding: null,
+    maxBuffer: 100 * 1024 * 1024
+  });
+  if (result.status !== 0 || !Buffer.isBuffer(result.stdout)) return false;
+  ensureDir(path.dirname(destination), 0o700);
+  const encrypted = `${destination}.age`;
+  const output = isAgeEncrypted(result.stdout) ? encrypted : destination;
+  fs.writeFileSync(output, result.stdout, { mode: 0o600 });
+  if (output === encrypted) {
+    const decrypt = run(cfg.agePath, ["-d", "-i", cfg.identityPath, "-o", destination, encrypted], { allowFailure: true });
+    fs.rmSync(encrypted, { force: true });
+    if (decrypt.status !== 0) return false;
+  }
+  const baseEntry = baseline.files[rel];
+  if (baseEntry && baseEntry.mode != null) fs.chmodSync(destination, baseEntry.mode);
+  return Boolean(baseEntry && mergeCore.entriesEqual(mergeCore.entryFor(destination), baseEntry));
+}
+
+function tryTextMerge(item, localRoot, remoteRoot, stagingRoot, baseline, mergeInputsRoot, cfg) {
+  if (!item.base || !item.local || !item.remote) return null;
+  const localFile = path.join(localRoot, item.path);
+  const remoteFile = path.join(remoteRoot, item.path);
+  if (!mergeCore.isMergeableText(localFile, item.local) || !mergeCore.isMergeableText(remoteFile, item.remote)) {
+    return null;
+  }
+
+  const baseFile = path.join(mergeInputsRoot, item.path);
+  if (!materializeBaseFile(stagingRoot, baseline, item.path, baseFile, cfg)) return null;
+  if (!mergeCore.isMergeableText(baseFile, item.base)) return null;
+
+  const result = git(process.cwd(), ["merge-file", "-p", localFile, baseFile, remoteFile], {
+    allowFailure: true,
+    maxBuffer: 100 * 1024 * 1024
+  });
+  if (result.status !== 0) return null;
+  return result.stdout;
+}
+
+function writeConflictReport(stateRoot, conflicts, baseline) {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const conflictRoot = path.join(stateRoot, CONFLICTS_DIR, stamp);
+  ensureDir(conflictRoot, 0o700);
+  const report = {
+    version: 1,
+    createdAt: new Date().toISOString(),
+    baselineHead: baseline ? baseline.remoteHead : null,
+    conflicts
+  };
+  atomicWriteJson(path.join(conflictRoot, "report.json"), report);
+  return path.join(conflictRoot, "report.json");
+}
+
+function buildMergedSnapshot(localRoot, remoteRoot, mergedRoot, stagingRoot, baseline, stateRoot, cfg) {
+  copySnapshot(localRoot, mergedRoot);
+  const baseFiles = baseline ? baseline.files : {};
+  const localFiles = mergeCore.createManifest(localRoot);
+  const remoteFiles = mergeCore.createManifest(remoteRoot);
+  const plan = mergeCore.planThreeWayMerge(baseFiles, localFiles, remoteFiles);
+  const mergeInputsRoot = path.join(path.dirname(mergedRoot), "merge-inputs");
+  const conflicts = [];
+  let pulled = 0;
+  let deleted = 0;
+  let autoMerged = 0;
+
+  for (const item of plan) {
+    const destination = path.join(mergedRoot, item.path);
+    if (item.action === "keep-local") continue;
+    if (item.action === "take-remote") {
+      if (item.remote) {
+        copyEntryAtomic(path.join(remoteRoot, item.path), destination);
+        pulled += 1;
+      } else {
+        fs.rmSync(destination, { recursive: true, force: true });
+        deleted += 1;
+      }
+      continue;
+    }
+
+    const mergedText = baseline
+      ? tryTextMerge(item, localRoot, remoteRoot, stagingRoot, baseline, mergeInputsRoot, cfg)
+      : null;
+    if (mergedText != null) {
+      fs.writeFileSync(destination, mergedText, { mode: item.local.mode });
+      autoMerged += 1;
+      continue;
+    }
+    conflicts.push({
+      path: item.path,
+      reason: baseline ? "both-sides-changed" : "baseline-required",
+      base: item.base,
+      local: item.local,
+      remote: item.remote
+    });
+  }
+
+  if (conflicts.length > 0) {
+    const report = writeConflictReport(stateRoot, conflicts, baseline);
+    const preview = conflicts.slice(0, 12).map((item) => item.path).join(", ");
+    fail(`sync conflicts detected (${conflicts.length}): ${preview}. No graph files or GitHub commits were changed. Report: ${report}`, 3);
+  }
+
+  return {
+    localFiles,
+    mergedFiles: mergeCore.createManifest(mergedRoot),
+    pulled,
+    deleted,
+    autoMerged
+  };
+}
+
+function applyMergedSnapshot(graphRoot, mergedRoot, localFiles, mergedFiles, stateRoot) {
+  const paths = new Set([...Object.keys(localFiles), ...Object.keys(mergedFiles)]);
+  const changed = Array.from(paths).filter((rel) => !mergeCore.entriesEqual(localFiles[rel], mergedFiles[rel])).sort();
+  if (changed.length === 0) return { changed: 0, deleted: 0, rollbackRoot: "" };
+
+  for (const rel of changed) {
+    const current = entryAt(graphRoot, rel);
+    if (!mergeCore.entriesEqual(current, localFiles[rel] || null)) {
+      fail(`graph changed during sync at ${rel}; no remote changes were applied. Retry after Logseq finishes writing`, 4);
+    }
+  }
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const rollbackRoot = path.join(stateRoot, ROLLBACKS_DIR, stamp);
+  ensureDir(rollbackRoot, 0o700);
+  atomicWriteJson(path.join(rollbackRoot, "manifest.json"), {
+    version: 1,
+    createdAt: new Date().toISOString(),
+    paths: changed.map((rel) => ({ path: rel, existed: Boolean(localFiles[rel]) }))
+  });
+
+  const applied = [];
+  try {
+    for (const rel of changed) {
+      const target = path.join(graphRoot, rel);
+      if (localFiles[rel]) copyEntryAtomic(target, path.join(rollbackRoot, "files", rel));
+      if (mergedFiles[rel]) copyEntryAtomic(path.join(mergedRoot, rel), target);
+      else fs.rmSync(target, { recursive: true, force: true });
+      applied.push(rel);
+    }
+  } catch (error) {
+    for (const rel of applied.reverse()) {
+      const target = path.join(graphRoot, rel);
+      if (localFiles[rel]) copyEntryAtomic(path.join(rollbackRoot, "files", rel), target);
+      else fs.rmSync(target, { recursive: true, force: true });
+    }
+    throw error;
+  }
+
+  return {
+    changed: changed.length,
+    deleted: changed.filter((rel) => !mergedFiles[rel]).length,
+    rollbackRoot
+  };
 }
 
 function ensureStagingRepo(stagingRoot, cfg, graphRoot) {
@@ -216,8 +485,9 @@ function resetStagingToRemoteBase(stagingRoot, cfg) {
     return;
   }
 
-  git(stagingRoot, ["checkout", "-B", cfg.branch], { allowFailure: false });
-  git(stagingRoot, ["reset", "--hard"], { allowFailure: true });
+  git(stagingRoot, ["symbolic-ref", "HEAD", `refs/heads/${cfg.branch}`], { allowFailure: false });
+  git(stagingRoot, ["update-ref", "-d", `refs/heads/${cfg.branch}`], { allowFailure: false });
+  git(stagingRoot, ["read-tree", "--empty"], { allowFailure: false });
   git(stagingRoot, ["clean", "-fdx"], { allowFailure: true });
 }
 
@@ -527,6 +797,7 @@ function configureLargeFileStorage(stagingRoot, cfg) {
   const largeFiles = walkWorkingTreeFiles(stagingRoot)
     .filter((file) => fs.statSync(file).size >= cfg.lfsThresholdBytes)
     .map((file) => relativePath(stagingRoot, file))
+    .filter((rel) => rel !== ".gitattributes")
     .sort();
 
   if (largeFiles.length === 0) return [];
@@ -565,33 +836,112 @@ function commitAndPush(stagingRoot, cfg, encryptedCount, lfsCount) {
       throw new Error(`${GIT} push -u ${cfg.remoteName} ${cfg.branch} failed: ${output}`);
     }
   }
-  console.log(`sync complete: committed=${committed} encrypted_files=${encryptedCount} lfs_files=${lfsCount}`);
+  return { committed, encryptedCount, lfsCount };
 }
 
 function commandSync(cfg) {
   if (!cfg.repoUrl) fail("repoUrl is required for sync");
   ensureExecutable(cfg.agePath, "age");
   ensureFile(cfg.recipientsPath, "age recipients file");
+  ensureFile(cfg.identityPath, "age identity file");
 
   const graphRoot = getGraphRoot();
   const sourceStatus = sourceGraphGitStatus(graphRoot);
   const stateRoot = path.join(graphRoot, STATE_DIR);
   const stagingRoot = path.join(stateRoot, STAGING_DIR);
-  ensureDir(stateRoot);
-  ensureStagingRepo(stagingRoot, cfg, graphRoot);
-  copyGraphToStaging(graphRoot, stagingRoot);
+  const releaseLock = acquireSyncLock(stateRoot);
+  const runRoot = path.join(stateRoot, RUNS_DIR, generateTempSuffix());
+  let syncResult = { committed: false, encryptedCount: 0, lfsCount: 0 };
 
-  const encrypted = encryptTaggedFiles(stagingRoot, cfg);
-  const encryptedAssets = encryptLikelySecretAssets(stagingRoot, cfg);
-  const remainingHits = scanLikelySecrets(stagingRoot, { encryptedTags: cfg.encryptedTags });
-  if (remainingHits.length > 0) {
-    printHits("remaining likely secrets after encryption", remainingHits);
-    fail("sync aborted because likely secrets remain outside encrypted tagged files", 2);
+  try {
+    ensureDir(runRoot, 0o700);
+    ensureStagingRepo(stagingRoot, cfg, graphRoot);
+    const remoteHeadBefore = currentHead(stagingRoot);
+    const localRoot = path.join(runRoot, "local");
+    const remoteRoot = path.join(runRoot, "remote");
+    const mergedRoot = path.join(runRoot, "merged");
+    copySnapshot(graphRoot, localRoot);
+    copySnapshot(stagingRoot, remoteRoot);
+    const remoteDecrypted = decryptWorkingTree(remoteRoot, cfg);
+
+    const baseline = readBaseline(stateRoot, stagingRoot, cfg);
+    const mergeResult = buildMergedSnapshot(
+      localRoot,
+      remoteRoot,
+      mergedRoot,
+      stagingRoot,
+      baseline,
+      stateRoot,
+      cfg
+    );
+    const applyResult = applyMergedSnapshot(
+      graphRoot,
+      mergedRoot,
+      mergeResult.localFiles,
+      mergeResult.mergedFiles,
+      stateRoot
+    );
+
+    const remoteFiles = mergeCore.createManifest(remoteRoot);
+    if (!remoteHeadBefore || !mergeCore.manifestMatches(mergeResult.mergedFiles, remoteFiles)) {
+      copySnapshot(mergedRoot, stagingRoot);
+      const encrypted = encryptTaggedFiles(stagingRoot, cfg);
+      const encryptedAssets = encryptLikelySecretAssets(stagingRoot, cfg);
+      const remainingHits = scanLikelySecrets(stagingRoot, { encryptedTags: cfg.encryptedTags });
+      if (remainingHits.length > 0) {
+        printHits("remaining likely secrets after encryption", remainingHits);
+        fail("sync aborted because likely secrets remain outside encrypted tagged files", 2);
+      }
+      const lfsFiles = configureLargeFileStorage(stagingRoot, cfg);
+      syncResult = commitAndPush(stagingRoot, cfg, encrypted.length + encryptedAssets.length, lfsFiles.length);
+    }
+
+    const remoteHeadAfter = currentHead(stagingRoot);
+    if (!remoteHeadAfter) fail("sync completed without a Git commit; baseline was not updated");
+    saveBaseline(stateRoot, cfg, remoteHeadAfter, mergeResult.mergedFiles);
+    console.log(sourceStatus);
+    console.log(
+      `graph update: pulled_files=${mergeResult.pulled} deleted_files=${applyResult.deleted} ` +
+      `auto_merged_files=${mergeResult.autoMerged} remote_decrypted_files=${remoteDecrypted.length}`
+    );
+    if (applyResult.rollbackRoot) console.log(`local rollback: ${applyResult.rollbackRoot}`);
+    console.log(
+      `sync complete: committed=${syncResult.committed} encrypted_files=${syncResult.encryptedCount} ` +
+      `lfs_files=${syncResult.lfsCount} pulled_files=${mergeResult.pulled} ` +
+      `deleted_files=${applyResult.deleted} merged_files=${mergeResult.autoMerged}`
+    );
+  } finally {
+    fs.rmSync(runRoot, { recursive: true, force: true });
+    releaseLock();
   }
+}
 
-  const lfsFiles = configureLargeFileStorage(stagingRoot, cfg);
-  console.log(sourceStatus);
-  commitAndPush(stagingRoot, cfg, encrypted.length + encryptedAssets.length, lfsFiles.length);
+function commandAdoptRemoteBaseline(cfg) {
+  if (!cfg.repoUrl) fail("repoUrl is required for adopt-remote-baseline");
+  ensureExecutable(cfg.agePath, "age");
+  ensureFile(cfg.identityPath, "age identity file");
+
+  const graphRoot = getGraphRoot();
+  const stateRoot = path.join(graphRoot, STATE_DIR);
+  const stagingRoot = path.join(stateRoot, STAGING_DIR);
+  const releaseLock = acquireSyncLock(stateRoot);
+  const runRoot = path.join(stateRoot, RUNS_DIR, generateTempSuffix());
+  try {
+    ensureDir(runRoot, 0o700);
+    ensureStagingRepo(stagingRoot, cfg, graphRoot);
+    const remoteHead = currentHead(stagingRoot);
+    if (!remoteHead || !remoteBranchExists(stagingRoot, cfg)) fail("remote branch does not exist; no baseline was adopted");
+    const remoteRoot = path.join(runRoot, "remote");
+    copySnapshot(stagingRoot, remoteRoot);
+    const decrypted = decryptWorkingTree(remoteRoot, cfg);
+    const files = mergeCore.createManifest(remoteRoot);
+    saveBaseline(stateRoot, cfg, remoteHead, files);
+    console.log(`remote baseline adopted: head=${remoteHead} files=${Object.keys(files).length} decrypted_files=${decrypted.length}`);
+    console.log("The graph and GitHub were not modified. The next sync will treat graph differences as local changes.");
+  } finally {
+    fs.rmSync(runRoot, { recursive: true, force: true });
+    releaseLock();
+  }
 }
 
 function commandScan(cfg) {
@@ -628,6 +978,7 @@ function commandHelp() {
   sync-helper.js sync --repo-url <url> --recipients-path <path> [--branch master] [--encrypted-tags encrypted,secret]
   sync-helper.js scan [--encrypted-tags encrypted,secret]
   sync-helper.js decrypt-working-tree --identity-path <path>
+  sync-helper.js adopt-remote-baseline --repo-url <url> --identity-path <path>
 `);
 }
 
@@ -638,7 +989,9 @@ try {
   if (command === "sync") commandSync(cfg);
   else if (command === "scan") commandScan(cfg);
   else if (command === "decrypt-working-tree") commandDecryptWorkingTree(cfg);
+  else if (command === "adopt-remote-baseline") commandAdoptRemoteBaseline(cfg);
   else commandHelp();
 } catch (error) {
-  fail(error && error.message ? error.message : String(error));
+  console.error(core.redactGitOutput(error && error.message ? error.message : String(error)));
+  process.exit(error && error.exitCode ? error.exitCode : 1);
 }

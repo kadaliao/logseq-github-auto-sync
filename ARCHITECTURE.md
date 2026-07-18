@@ -70,37 +70,27 @@ GET  /health    → Health check
 
 **Workflow**:
 ```
-1. Ensure staging repo (.logseq-github-auto-sync/sync-repo/)
-   ├─ git init (if needed)
-   ├─ git config user.name/email
-   └─ git remote add origin <url>
-
-2. Copy graph to staging
-   └─ rsync --exclude=.git --exclude=.logseq-github-auto-sync
-
-3. Encrypt tagged files
-   ├─ Scan pages/ and journals/ for tags:: encrypted or #encrypted
-   ├─ age -R recipients.txt -o <tmp> <file>
-   └─ atomic rename tmp → file
-
-4. Scan for remaining secrets
-   ├─ Check pages/, journals/, assets/ for high-confidence patterns
-   └─ Abort if secrets found (unless encrypted)
-
-5. Configure Git LFS
-   ├─ git lfs install --local
-   └─ git lfs track -- <large files>
-
-6. Commit and push
-   ├─ git add -A
-   ├─ git commit -m "Auto sync ..."
-   └─ git push origin master
+1. Acquire the per-graph sync lock and snapshot the plaintext local graph
+2. Fetch the remote branch into .logseq-github-auto-sync/sync-repo/
+3. Copy and decrypt the remote snapshot in a private temporary directory
+4. Load baseline-v1.json from the last successful sync
+5. Compare base/local/remote SHA-256 manifests
+   ├─ one side changed → take that side
+   ├─ both changed, non-overlapping text → git merge-file
+   └─ conflicting/binary edits → write report and abort before mutation
+6. Verify Logseq did not rewrite affected files during the merge
+7. Save rollback copies and atomically apply merged remote changes to the graph
+8. Copy the merged plaintext snapshot to staging and encrypt tagged/secret files
+9. Scan for remaining secrets, configure LFS, commit, and push
+10. Atomically save the new remote commit and plaintext hash manifest as the baseline
 ```
 
 **Error handling**:
-- `fail()` → Log error and `process.exit(1)`
-- Temporary files cleaned up on failure
-- In-progress git operations aborted before reset
+- Conflict exit code `3` leaves both the graph and GitHub unchanged
+- Concurrent graph writes use exit code `4` and are retried later
+- Temporary run directories and locks are cleaned in `finally`
+- Local files changed by a successful pull have private rollback copies
+- In-progress Git operations are aborted before resetting staging
 
 ### 4. Core Utilities (`dist/sync-core.js`)
 
@@ -131,13 +121,15 @@ User triggers sync
   │
   ├─ [Server] POST /sync → spawn(sync-helper.js sync)
   │
-  ├─ [Helper] rsync graph → staging
+  ├─ [Helper] snapshot local + fetch/decrypt remote
   │
-  ├─ [Helper] age -R <recipients> -o <tmp> <file> (for each tagged file)
+  ├─ [Helper] three-way merge against saved baseline
   │
-  ├─ [Helper] Scan for remaining secrets
+  ├─ [Helper] atomic graph update with rollback copies
   │
-  ├─ [Helper] git add + commit + push
+  ├─ [Helper] encrypt + scan merged staging snapshot
+  │
+  ├─ [Helper] git add + commit + push + save baseline
   │
   └─ [Plugin] notify("sync complete")
 ```
@@ -159,7 +151,9 @@ $ mv <tmp> <encrypted-file>
 logseq-graph/                         ← Graph root
 ├── .logseq/                          ← Logseq internal
 ├── .logseq-github-auto-sync/         ← Plugin state
-│   ├── config.edn                    ← Settings backup
+│   ├── baseline-v1.json              ← Last remote commit + plaintext hashes
+│   ├── conflicts/                    ← Private conflict reports
+│   ├── rollbacks/                    ← Private pre-pull rollback copies
 │   └── sync-repo/                    ← Encrypted staging repo
 │       ├── .git/
 │       ├── pages/                    ← Encrypted pages/

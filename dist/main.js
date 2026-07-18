@@ -44,7 +44,7 @@
       type: "string",
       default: "master",
       title: "Branch",
-      description: "The branch to push from the encrypted staging repo."
+      description: "The branch used for encrypted two-way synchronization."
     },
     {
       key: "remoteName",
@@ -64,8 +64,8 @@
       key: "encryptedSync",
       type: "boolean",
       default: true,
-      title: "Use encrypted staging sync",
-      description: "Copy the graph to a local staging repo, encrypt tagged files, then push only the sanitized copy."
+      title: "Use encrypted two-way sync",
+      description: "Decrypt the remote snapshot locally, merge it with this graph, then push only an encrypted sanitized copy."
     },
     {
       key: "encryptedTags",
@@ -93,7 +93,7 @@
       type: "string",
       default: "~/.config/logseq-github-auto-sync/identity.txt",
       title: "age identity file",
-      description: "Private identity file used only by the restore/decrypt helper. Never commit or paste it."
+      description: "Private identity used locally to decrypt remote snapshots before merging. Never commit or paste it."
     },
     {
       key: "largeFileStorage",
@@ -133,16 +133,16 @@
     {
       key: "syncOnShutdown",
       type: "boolean",
-      default: true,
+      default: false,
       title: "Sync when Logseq closes",
-      description: "Best-effort sync in the plugin beforeunload hook."
+      description: "Best-effort two-way sync while Logseq is closing. Disabled by default so conflicts remain visible."
     },
     {
       key: "pullBeforePush",
       type: "boolean",
       default: false,
       title: "Legacy pull before push (ignored)",
-      description: "Deprecated. GitHub Auto Sync now rebuilds the encrypted staging repo from the remote snapshot before copying the current graph, avoiding rebase conflicts."
+      description: "Deprecated compatibility setting. Two-way sync always fetches, decrypts, and safely merges the remote snapshot before any push."
     },
     {
       key: "commitMessage",
@@ -199,10 +199,13 @@
 
   function syncSummary(result) {
     const output = cleanOutput(result);
-    const match = output.match(/sync complete: committed=(\w+) encrypted_files=(\d+) lfs_files=(\d+)/);
-    if (!match) return "GitHub staging sync complete.";
-    const committed = match[1] === "true" ? "committed changes" : "no changes to commit";
-    return `GitHub staging sync complete: ${committed}, encrypted ${match[2]} file(s), LFS ${match[3]} file(s).`;
+    const match = output.match(/sync complete: committed=(\w+) encrypted_files=(\d+) lfs_files=(\d+)(?: pulled_files=(\d+) deleted_files=(\d+) merged_files=(\d+))?/);
+    if (!match) return "Two-way GitHub sync complete.";
+    const committed = match[1] === "true" ? "committed changes" : "remote already current";
+    const merged = match[4] == null
+      ? ""
+      : `, pulled ${match[4]} file(s), applied ${match[5]} deletion(s), merged ${match[6]} file(s)`;
+    return `Two-way GitHub sync complete: ${committed}${merged}, encrypted ${match[2]} file(s), LFS ${match[3]} file(s).`;
   }
 
   function errorMessage(error) {
@@ -221,6 +224,30 @@
     const raw = errorMessage(error);
     const lower = raw.toLowerCase();
     const detail = raw.slice(0, 180);
+
+    if (lower.includes("sync conflicts detected")) {
+      return {
+        status: "warning",
+        icon: "⚠",
+        label: "Two-way sync needs conflict resolution",
+        summary: "Both devices changed the same content. Nothing was pushed; review the local conflict report.",
+        detail,
+        notifyType: "warning",
+        quietAuto: false
+      };
+    }
+
+    if (lower.includes("graph changed during sync")) {
+      return {
+        status: "warning",
+        icon: "⚠",
+        label: "Graph changed during sync",
+        summary: "Logseq edited a file during sync. Nothing was pushed; retry after the write finishes.",
+        detail,
+        notifyType: "warning",
+        quietAuto: true
+      };
+    }
 
     if (
       includesAny(lower, [
@@ -285,7 +312,7 @@
     return {
       status: "failed",
       icon: "❌",
-      label: "GitHub staging sync failed",
+      label: "Two-way GitHub sync failed",
       summary: raw.slice(0, 180),
       detail,
       notifyType: "error",
@@ -541,7 +568,7 @@
         const summary = syncSummary(result);
         statusPanel.sync = {
           icon: "✅",
-          label: "GitHub backup complete",
+          label: "Two-way GitHub sync complete",
           detail: syncSummary(result)
         };
         statusPanel.source = sourceStatus;
@@ -858,7 +885,7 @@
       setTimeout(() => syncNow("startup").catch((error) => console.error(error)), 5000);
     }
 
-    notify("GitHub Auto Sync loaded with encrypted staging enabled.", "success");
+    notify("GitHub Auto Sync loaded with encrypted two-way sync enabled.", "success");
   }
 
   logseq.useSettingsSchema(settingsSchema);

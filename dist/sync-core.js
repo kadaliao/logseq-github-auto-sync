@@ -14,7 +14,7 @@
     autoSync: false,
     syncIntervalMinutes: 15,
     syncOnStart: false,
-    syncOnShutdown: true,
+    syncOnShutdown: false,
     pullBeforePush: false,
     commitMessage: "Auto sync Logseq graph",
     encryptedSync: true,
@@ -160,7 +160,7 @@
       const diffHeader = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
       if (diffHeader) currentPath = diffHeader[2];
       if (shouldIgnorePath(currentPath, opts.ignoredPaths)) return;
-      if (/^(---|\+\+\+|@@)/.test(line)) return;
+      if (/^(--- |\+\+\+ |@@)/.test(line)) return;
       if (opts.diffOnly && !line.startsWith("+")) return;
 
       const content = line.replace(/^[+\- ]/, "");

@@ -181,7 +181,7 @@ function latestToolbar(uiItems) {
   assert.strictEqual(body.settings.authorName, "");
   assert.strictEqual(body.settings.authorEmail, "");
   assert(messages.some((item) => item.message.includes("Sync started")), "expected start status message");
-  assert(messages.some((item) => item.message.includes("GitHub staging sync complete")), "expected completion summary");
+  assert(messages.some((item) => item.message.includes("Two-way GitHub sync complete")), "expected completion summary");
   assert(!messages.some((item) => item.message.includes("source graph git status")), "expected detailed stdout to be hidden by default");
   assert(commands.some((item) => item.command.key === "github-auto-sync-last-log"), "expected last log command");
   assert(commands.some((item) => item.command.key === "github-auto-sync-history"), "expected sync history command");
@@ -221,7 +221,7 @@ function latestToolbar(uiItems) {
   const missingSourceHistoryTemplate = latestToolbar(missingSourceStatus.uiItems).item.template;
   assert(
     /github-auto-sync-history-row success[\s\S]*github-auto-sync-history-icon">✅/.test(missingSourceHistoryTemplate) &&
-      !/github-auto-sync-history-row warning[\s\S]*GitHub staging sync complete/.test(missingSourceHistoryTemplate),
+      !/github-auto-sync-history-row warning[\s\S]*Two-way GitHub sync complete/.test(missingSourceHistoryTemplate),
     "expected successful sync output to stay success even when source graph status is absent"
   );
 
@@ -239,7 +239,7 @@ function latestToolbar(uiItems) {
   assert(
     latestToolbar(dirty.uiItems).item.template.includes("Recent GitHub Auto Sync history") &&
       latestToolbar(dirty.uiItems).item.template.includes("✅") &&
-      latestToolbar(dirty.uiItems).item.template.includes("GitHub staging sync complete") &&
+      latestToolbar(dirty.uiItems).item.template.includes("Two-way GitHub sync complete") &&
       !latestToolbar(dirty.uiItems).item.template.includes("Source graph Git still has local changes") &&
       !latestToolbar(dirty.uiItems).item.template.includes("separate Git changes"),
     "expected source graph Git dirtiness to stay out of normal sync history"

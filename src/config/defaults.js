@@ -38,7 +38,7 @@ const DEFAULTS = Object.freeze({
     defaultBranch: "master",
     defaultRemoteName: "origin",
     defaultCommitMessage: "Auto sync Logseq graph",
-    pullBeforePush: true,
+    pullBeforePush: false,
     encryptedSync: true,
     defaultEncryptedTags: "encrypted, secret"
   },
@@ -64,7 +64,7 @@ const DEFAULTS = Object.freeze({
     defaultIntervalMinutes: 15,
     defaultAutoSync: false,
     defaultSyncOnStart: false,
-    defaultSyncOnShutdown: true
+    defaultSyncOnShutdown: false
   }
 });
 

@@ -1,7 +1,7 @@
 {
   "name": "logseq-github-auto-sync",
-  "version": "0.2.13",
-  "description": "Encrypted GitHub sync for Logseq with age encryption and secret scanning",
+  "version": "0.3.0",
+  "description": "Encrypted two-way GitHub sync for Logseq with safe three-way merging and secret scanning",
   "main": "dist/index.html",
   "author": {
     "name": "Kada Liao",
@@ -25,7 +25,7 @@
     "backup"
   ],
   "scripts": {
-    "test": "node test/sync-core.test.js && node test/src-modules.test.js && node test/package-plugin.test.js && node test/sync-server.test.js && node test/sync-helper.test.js && node test/main-plugin-root.test.js && node test/performance.test.js",
+    "test": "node test/sync-core.test.js && node test/src-modules.test.js && node test/package-plugin.test.js && node test/sync-server.test.js && node test/sync-helper.test.js && node test/bidirectional-sync.test.js && node test/main-plugin-root.test.js && node test/performance.test.js",
     "package": "node scripts/package-plugin.js",
     "server": "node scripts/sync-server.js",
     "server:dev": "LOGSEQ_GITHUB_SYNC_GRAPH=$(pwd) node scripts/sync-server.js",

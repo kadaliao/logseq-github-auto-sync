@@ -41,6 +41,7 @@ try {
     "logseq-github-auto-sync/assets/screenshots/status-panel.png",
     "logseq-github-auto-sync/assets/screenshots/sync-history.png",
     "logseq-github-auto-sync/scripts/sync-helper.js",
+    "logseq-github-auto-sync/scripts/sync-merge.js",
     "logseq-github-auto-sync/scripts/sync-server.js",
   ];
   for (const entry of requiredEntries) {

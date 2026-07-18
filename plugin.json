@@ -1,8 +1,8 @@
 {
   "id": "logseq-github-auto-sync",
   "name": "GitHub Auto Sync",
-  "version": "0.2.13",
-  "description": "Encrypted GitHub sync for Logseq with age encryption and secret scanning. Sync your graph securely with automatic secret detection.",
+  "version": "0.3.0",
+  "description": "Encrypted two-way GitHub sync for Logseq with safe three-way merging and secret scanning.",
   "author": {
     "name": "Kada Liao",
     "url": "https://github.com/kadaliao"

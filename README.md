@@ -1,12 +1,15 @@
 # GitHub Auto Sync for Logseq
 
-Encrypt and sync your Logseq graph to GitHub with automatic secret scanning.
+Encrypt and synchronize your Logseq graph across devices through GitHub with automatic secret scanning and safe three-way merges.
 
 > 📖 **阅读 / Read**: [中文版](README-zh.md) | English (this page)
 
 ## Features
 
 - 🔒 Encrypts tagged files with **age** before syncing
+- 🔄 Fetches, decrypts, and three-way merges remote changes before any push
+- 🛑 Stops without changing GitHub when both devices modify the same content
+- ↩️ Creates local rollback copies before applying remote changes
 - 🔍 Scans for secrets (API keys, tokens, passwords) before push
 - 📦 Git LFS support for large files
 - ⏰ Auto-sync with configurable intervals
@@ -78,7 +81,7 @@ Keep the local server running while syncing. Restart Logseq → Settings → Plu
 ### 5. Configure
 
 - Set **GitHub repo URL** (e.g., `git@github.com:you/private-logseq.git`)
-- Verify **Age path** and **Recipients path**
+- Verify **Age path**, **Recipients path**, and **Identity path**
 
 ## Usage
 
@@ -102,6 +105,21 @@ GitHub Auto Sync: encrypted sync now
 
 Encrypted notes are stored as ASCII-armored age text, so GitHub can render the encrypted `.md` files as text instead of binary blobs.
 
+Each sync snapshots the local graph, fetches and decrypts the latest remote snapshot, and compares both sides with the last successful baseline. Remote-only and local-only changes are combined, non-overlapping text edits are merged, and remote deletions are applied only when the local copy is unchanged. A same-file conflict stops the entire operation before graph files are changed or a commit is pushed.
+
+When upgrading from `v0.2.x`, the first sync may request a baseline because older releases did not record one. Adopt the current remote commit as the comparison baseline without changing either side:
+
+```bash
+cd /path/to/your/logseq-graph
+node ~/.logseq/plugins/logseq-github-auto-sync/scripts/sync-helper.js adopt-remote-baseline \
+  --repo-url git@github.com:you/private-logseq.git \
+  --branch master \
+  --age-path age \
+  --identity-path ~/.config/logseq-github-auto-sync/identity.txt
+```
+
+Use this migration command only after confirming that the current graph contains the local changes you intend to keep.
+
 The toolbar uses one GitHub Auto Sync entry. Click it to open a compact menu with current sync state, recent history, sync action, and settings.
 
 Manual sync shows a start notification and a completion summary. Timed/startup/shutdown syncs keep retryable network failures quiet by default; those failures are recorded in recent history as warnings so a short offline period does not create a stack of error popups. For troubleshooting, use:
@@ -112,7 +130,7 @@ GitHub Auto Sync: show recent sync history
 GitHub Auto Sync: show encryption status
 ```
 
-The normal panel and history stay focused on **GitHub staging sync**. The full helper output, including the original graph's own Git working tree status, remains available from the last sync log command when you need to debug details.
+The normal panel and history stay focused on **two-way GitHub sync**. The full helper output, including pulled, deleted, merged, encrypted, and rollback counts, remains available from the last sync log command.
 
 ## Settings
 
@@ -121,9 +139,11 @@ The normal panel and history stay focused on **GitHub staging sync**. The full h
 | `repoUrl` | (required) | GitHub repository URL |
 | `encryptedTags` | `encrypted, secret` | Tags that trigger encryption |
 | `agePath` | `age` | age command or path |
-| `recipientsPath` | `~/.config/logseq-github-auto-sync/recipients.txt` | Public key file |
+| `recipientsPath` | `~/.config/logseq-github-auto-sync/recipients.txt` | Public key file used for encryption |
+| `identityPath` | `~/.config/logseq-github-auto-sync/identity.txt` | Private identity used locally to decrypt remote snapshots |
 | `autoSync` | `false` | Enable timed auto-sync |
 | `syncIntervalMinutes` | `15` | Sync interval (min: 1) |
+| `syncOnShutdown` | `false` | Best-effort sync during shutdown; disabled by default so conflicts stay visible |
 | `lfsThresholdMb` | `50` | Files ≥ this size use Git LFS |
 | `authorName` | empty | Commit author name. Empty means load from the graph repo's `git config user.name`, then global git config |
 | `authorEmail` | empty | Commit author email. Empty means load from the graph repo's `git config user.email`, then global git config |
@@ -158,6 +178,10 @@ Blocks sync if high-confidence secrets are found in unencrypted files:
 ```bash
 node ~/logseq-github-auto-sync/scripts/sync-server.js
 ```
+
+### "sync conflicts detected"
+
+No graph files or GitHub commits were changed. Open the `report.json` path shown in the last sync log, reconcile the listed paths in Logseq, and run sync again. The local graph, remote commit, and prior baseline remain available.
 
 ### "Remaining likely secrets"
 Tag the file with `tags:: encrypted` or manually encrypt it.

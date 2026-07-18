@@ -145,7 +145,7 @@ GitHub Auto Sync: show recent sync history
 
 Shows the most recent sync result with redacted helper output. Recent history lists the latest sync attempts from this Logseq session with ✅ success, ⚠ warning, and ❌ failure states.
 
-GitHub staging sync and the original graph's own Git status are separate. If the graph Git working tree still has local changes, the panel shows a warning even when the GitHub staging sync completed.
+Two-way sync and the original graph's own Git status are separate. The helper log reports source Git status for diagnostics, while synchronization uses file snapshots and its own saved baseline.
 
 ## Troubleshooting
 
@@ -180,6 +180,10 @@ cat ~/.config/logseq-github-auto-sync/recipients.txt
 # Check permissions
 ls -l ~/.config/logseq-github-auto-sync/
 ```
+
+### "sync conflicts detected"
+
+Both devices changed the same content. The helper stops before changing the graph or GitHub and writes a private report under `.logseq-github-auto-sync/conflicts/`. Reconcile the listed file in Logseq and retry. Do not delete `baseline-v1.json`; it is required to distinguish edits from deletions.
 
 ### "Remaining likely secrets" error
 

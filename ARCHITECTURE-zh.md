@@ -70,37 +70,27 @@ GET  /health    → 健康检查
 
 **工作流程**：
 ```
-1. 确保暂存仓库存在 (.logseq-github-auto-sync/sync-repo/)
-   ├─ git init（如需要）
-   ├─ git config user.name/email
-   └─ git remote add origin <url>
-
-2. 复制图库到暂存区
-   └─ rsync --exclude=.git --exclude=.logseq-github-auto-sync
-
-3. 加密标记的文件
-   ├─ 扫描 pages/ 和 journals/ 中的 tags:: encrypted 或 #encrypted
-   ├─ age -R recipients.txt -o <tmp> <file>
-   └─ 原子重命名 tmp → file
-
-4. 扫描剩余敏感信息
-   ├─ 检查 pages/、journals/、assets/ 中的高置信度模式
-   └─ 如果发现敏感信息则中止（除非已加密）
-
-5. 配置 Git LFS
-   ├─ git lfs install --local
-   └─ git lfs track -- <大文件>
-
-6. 提交并推送
-   ├─ git add -A
-   ├─ git commit -m "Auto sync ..."
-   └─ git push origin master
+1. 获取图库同步锁，并创建本地明文快照
+2. 拉取远端分支到 .logseq-github-auto-sync/sync-repo/
+3. 在私有临时目录复制并解密远端快照
+4. 读取上次成功同步保存的 baseline-v1.json
+5. 比较 base/local/remote 三方 SHA-256 清单
+   ├─ 只有一侧变化 → 采用变化的一侧
+   ├─ 双方修改但文本区域不重叠 → git merge-file
+   └─ 同一区域或二进制冲突 → 写报告并在改动前中止
+6. 确认 Logseq 在合并期间没有重写待更新文件
+7. 保存回滚副本并原子更新图库
+8. 把合并后的明文快照复制到暂存仓库并加密敏感文件
+9. 扫描剩余敏感信息、配置 LFS、提交并推送
+10. 原子保存新的远端提交和明文哈希清单作为基线
 ```
 
 **错误处理**：
-- `fail()` → 记录错误并 `process.exit(1)`
-- 失败时清理临时文件
-- 重置前中止正在进行的 git 操作
+- 冲突使用退出码 `3`，图库和 GitHub 均保持不变
+- 同步期间发生图库写入时使用退出码 `4`，稍后重试
+- 临时目录和同步锁在 `finally` 中清理
+- 成功拉取所修改的本地文件都有私有回滚副本
+- 重置暂存仓库前会中止未完成的 Git 操作
 
 ### 4. 核心工具库 (`dist/sync-core.js`)
 
@@ -131,13 +121,15 @@ GET  /health    → 健康检查
   │
   ├─ [服务器] POST /sync → spawn(sync-helper.js sync)
   │
-  ├─ [辅助工具] rsync graph → staging
+  ├─ [辅助工具] 快照本地 + 拉取并解密远端
   │
-  ├─ [辅助工具] age -R <recipients> -o <tmp> <file>（每个标记文件）
+  ├─ [辅助工具] 根据保存的基线执行三方合并
   │
-  ├─ [辅助工具] 扫描剩余敏感信息
+  ├─ [辅助工具] 保存回滚副本并原子更新图库
   │
-  ├─ [辅助工具] git add + commit + push
+  ├─ [辅助工具] 加密并扫描合并后的暂存快照
+  │
+  ├─ [辅助工具] git add + commit + push + 保存基线
   │
   └─ [插件] notify("sync complete")
 ```
@@ -159,7 +151,9 @@ $ mv <tmp> <encrypted-file>
 logseq-graph/                         ← 图库根目录
 ├── .logseq/                          ← Logseq 内部
 ├── .logseq-github-auto-sync/         ← 插件状态
-│   ├── config.edn                    ← 设置备份
+│   ├── baseline-v1.json              ← 上次远端提交 + 明文哈希
+│   ├── conflicts/                    ← 私有冲突报告
+│   ├── rollbacks/                    ← 拉取前的私有回滚副本
 │   └── sync-repo/                    ← 加密暂存仓库
 │       ├── .git/
 │       ├── pages/                    ← 加密的 pages/

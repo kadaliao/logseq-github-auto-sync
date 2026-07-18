@@ -145,7 +145,7 @@ GitHub Auto Sync: show recent sync history
 
 显示最近一次同步结果和已脱敏的 helper 输出。最近同步历史会列出本次 Logseq 会话中的最近几次同步尝试，并用 ✅ 表示成功、⚠ 表示警告、❌ 表示失败。
 
-GitHub staging sync 和原始图库自己的 Git 状态是分开的。如果原始图库 Git 工作区还有本地变化，即使 GitHub staging sync 已完成，状态面板也会显示警告。
+GitHub 双向同步和原始图库自己的 Git 状态是分开的。helper 日志会报告图库 Git 状态用于排查，但同步判断使用文件快照和插件自己的基线。
 
 ## 故障排查
 
@@ -180,6 +180,10 @@ cat ~/.config/logseq-github-auto-sync/recipients.txt
 # 检查文件权限
 ls -l ~/.config/logseq-github-auto-sync/
 ```
+
+### "sync conflicts detected"
+
+两台设备修改了同一内容。helper 会在改动图库或 GitHub 前停止，并在 `.logseq-github-auto-sync/conflicts/` 下写入私有报告。在 Logseq 中处理报告列出的文件后重试。不要删除 `baseline-v1.json`，同步需要它来区分修改和删除。
 
 ### "发现未加密的敏感信息" 错误
 

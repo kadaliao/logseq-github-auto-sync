@@ -77,6 +77,7 @@ const sync = run("node", [
   "--branch", "master",
   "--age-path", age,
   "--recipients-path", recipients,
+  "--identity-path", identity,
   "--encrypted-tags", "encrypted",
   "--lfs-threshold-bytes", "64",
   "--commit-message", "test encrypted sync",
@@ -93,6 +94,7 @@ const staleLockSync = run("node", [
   "--branch", "master",
   "--age-path", age,
   "--recipients-path", recipients,
+  "--identity-path", identity,
   "--encrypted-tags", "encrypted",
   "--lfs-threshold-bytes", "64",
   "--commit-message", "test stale lock cleanup",
@@ -105,9 +107,9 @@ const other = path.join(tmp, "other-writer");
 run("git", ["clone", remote, other]);
 run("git", ["config", "user.name", "Other Writer"], { cwd: other });
 run("git", ["config", "user.email", "other@example.invalid"], { cwd: other });
-write(path.join(other, "pages", "Secret.md"), "age-encryption.org/v1\nother encrypted snapshot\n");
-run("git", ["add", "pages/Secret.md"], { cwd: other });
-run("git", ["commit", "-m", "other encrypted snapshot"], { cwd: other });
+write(path.join(other, "pages", "RemoteOnly.md"), "- note added on another device\n");
+run("git", ["add", "pages/RemoteOnly.md"], { cwd: other });
+run("git", ["commit", "-m", "remote-only note"], { cwd: other });
 run("git", ["push", "origin", "master"], { cwd: other });
 
 write(path.join(graph, "pages", "Secret.md"), `tags:: encrypted\n- api_key = ${secret}\n- changed after first sync\n`);
@@ -118,6 +120,7 @@ const repeatSync = run("node", [
   "--branch", "master",
   "--age-path", age,
   "--recipients-path", recipients,
+  "--identity-path", identity,
   "--encrypted-tags", "encrypted",
   "--lfs-threshold-bytes", "64",
   "--commit-message", "test encrypted sync repeat",
@@ -129,6 +132,8 @@ const repeatSync = run("node", [
 });
 assert.match(repeatSync.stdout, /sync complete/);
 assert.match(repeatSync.stdout, /source graph git status: dirty/);
+assert.match(repeatSync.stdout, /pulled_files=1/);
+assert(fs.readFileSync(path.join(graph, "pages", "RemoteOnly.md"), "utf8").includes("another device"));
 assert(
   !fs.readFileSync(gitLog, "utf8").includes("pull --rebase --autostash origin master"),
   "staging snapshot sync should not rebase after committing the copied graph"
@@ -141,6 +146,7 @@ assert(!fs.readFileSync(path.join(clone, "pages", "Secret.md")).includes(0), "en
 assert(!encrypted.includes(secret));
 const publicNote = fs.readFileSync(path.join(clone, "pages", "Public.md"), "utf8");
 assert(publicNote.includes("hello public note"));
+assert(fs.readFileSync(path.join(clone, "pages", "RemoteOnly.md"), "utf8").includes("another device"));
 const fallbackAuthor = run("git", ["log", "-1", "--format=%an <%ae>%n%cn <%ce>"], { cwd: clone }).stdout.trim();
 assert.strictEqual(fallbackAuthor, "Test User <test@example.invalid>\nTest User <test@example.invalid>");
 const encryptedAsset = fs.readFileSync(path.join(clone, "assets", "config.yaml"), "utf8");
@@ -172,6 +178,7 @@ const secondSync = run("node", [
   "--branch", "master",
   "--age-path", age,
   "--recipients-path", recipients,
+  "--identity-path", identity,
   "--encrypted-tags", "encrypted",
   "--commit-message", "test encrypted sync to new remote",
 ], { cwd: graph });
@@ -189,6 +196,7 @@ const authorSync = run("node", [
   "--branch", "master",
   "--age-path", age,
   "--recipients-path", recipients,
+  "--identity-path", identity,
   "--encrypted-tags", "encrypted",
   "--commit-message", "test encrypted sync with author",
   "--author-name", "Kada Liao",
@@ -232,6 +240,7 @@ const verifiedPushSync = run("node", [
   "--branch", "master",
   "--age-path", age,
   "--recipients-path", recipients,
+  "--identity-path", identity,
   "--encrypted-tags", "encrypted",
   "--commit-message", "test verified push after connection reset",
 ], {

@@ -36,6 +36,10 @@ assert.strictEqual(core.contentHasEncryptedTag("- not encrypted as plain text", 
 const clean = core.detectLikelySecrets("+normal note line\n+token idea without a value", { diffOnly: true });
 assert.strictEqual(clean.length, 0);
 
+const privateKeyHeader = core.detectLikelySecrets("-----BEGIN PRIVATE KEY-----");
+assert.strictEqual(privateKeyHeader.length, 1, "private key headers must not be mistaken for diff metadata");
+assert.strictEqual(privateKeyHeader[0].kind, "private-key");
+
 const dirty = core.detectLikelySecrets("diff --git a/pages/a.md b/pages/a.md\n+api_key = sk-123456789012345678901234", { diffOnly: true });
 assert.strictEqual(dirty.length, 1);
 assert.strictEqual(dirty[0].path, "pages/a.md");
