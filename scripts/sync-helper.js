@@ -743,6 +743,10 @@ function scanLikelySecrets(root, options = {}) {
       const rel = relativePath(root, file);
       if (options.includeOnlyPaths && !options.includeOnlyPaths.has(rel)) continue;
       const content = buffer.toString("utf8");
+
+      // Skip scanning if the page opts out via a sync-ignored tag
+      if (/tags::.*scan-ignored/i.test(content) || /#scan-ignored\b/i.test(content)) continue;
+
       if (options.onlyUntaggedNotes && (rel.startsWith("pages/") || rel.startsWith("journals/"))) {
         if (core.contentHasEncryptedTag(content, options.encryptedTags)) continue;
       }
