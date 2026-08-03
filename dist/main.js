@@ -5,6 +5,8 @@
 	let lastStatus = "Not synced yet";
 	let lastLog = "No sync log yet.";
 	let popoverOpen = false;
+	let outsideClickDocument = null;
+	let outsideClickHandler = null;
 	const syncHistory = [];
 	const toolbarKey = "github-auto-sync";
 	const statusPanel = {
@@ -501,6 +503,43 @@
 		].join("");
 	}
 
+	function eventIsInsidePopover(event) {
+		const selector = ".github-auto-sync-dropdown, .github-auto-sync-trigger";
+		const path = typeof event?.composedPath === "function" ? event.composedPath() : [];
+		if (path.some((node) => typeof node?.matches === "function" && node.matches(selector))) {
+			return true;
+		}
+
+		const target = event?.target;
+		return Boolean(target && typeof target.closest === "function" && target.closest(selector));
+	}
+
+	function detachOutsideClick() {
+		if (outsideClickDocument && outsideClickHandler) {
+			outsideClickDocument.removeEventListener("pointerdown", outsideClickHandler, true);
+		}
+		outsideClickDocument = null;
+		outsideClickHandler = null;
+	}
+
+	function attachOutsideClick() {
+		detachOutsideClick();
+		let hostDocument;
+		try {
+			hostDocument = window.parent?.document;
+		} catch (_error) {
+			hostDocument = null;
+		}
+		if (!hostDocument || typeof hostDocument.addEventListener !== "function") return;
+
+		outsideClickHandler = (event) => {
+			if (!popoverOpen || eventIsInsidePopover(event)) return;
+			closePopover();
+		};
+		outsideClickDocument = hostDocument;
+		hostDocument.addEventListener("pointerdown", outsideClickHandler, true);
+	}
+
 	function renderPopover(mode) {
 		const view = mode || "menu";
 		let body = menuHtml();
@@ -525,24 +564,22 @@
 
 		renderToolbar(template);
 		popoverOpen = true;
+		attachOutsideClick();
 	}
 
 	function closePopover() {
+		detachOutsideClick();
 		if (!popoverOpen) return;
 		popoverOpen = false;
 		renderToolbar("");
 	}
 
 	function toolbarTemplate(dropdownHtml) {
-		const backdrop = dropdownHtml
-			? '<span class="github-auto-sync-backdrop" data-on-click="githubAutoSyncClosePanel"></span>'
-			: "";
 		return (
 			'<span class="github-auto-sync-toolbar">' +
 			'<a class="button github-auto-sync-trigger" data-on-click="githubAutoSyncMenu" title="GitHub Auto Sync: status and actions">' +
 			'<i class="ti ti-brand-github github-auto-sync-icon"></i>' +
 			"</a>" +
-			backdrop +
 			(dropdownHtml || "") +
 			"</span>"
 		);
@@ -837,12 +874,6 @@
           .github-auto-sync-icon {
             font-size: 18px;
           }
-          .github-auto-sync-backdrop {
-            position: fixed;
-            inset: 0;
-            z-index: 9998;
-            background: transparent;
-          }
           .github-auto-sync-dropdown {
             box-sizing: border-box;
             position: fixed;
@@ -988,21 +1019,6 @@
 		if (typeof logseq.hideMainUI === "function") {
 			logseq.hideMainUI({ restoreEditingCursor: false });
 		}
-		if (typeof document?.addEventListener === "function") {
-			document.addEventListener("pointerdown", (event) => {
-				if (!popoverOpen) return;
-				const target = event.target;
-				if (
-					target &&
-					typeof target.closest === "function" &&
-					(target.closest(".github-auto-sync-dropdown") ||
-						target.closest(".github-auto-sync-trigger"))
-				) {
-					return;
-				}
-				closePopover();
-			});
-		}
 
 		renderToolbar("");
 
@@ -1049,6 +1065,7 @@
 			logseq.onSettingsChanged(() => reschedule());
 		if (typeof logseq.beforeunload === "function") {
 			logseq.beforeunload(async () => {
+				detachOutsideClick();
 				const cfg = settings();
 				if (cfg.syncOnShutdown && cfg.repoUrl) await syncNow("shutdown");
 			});

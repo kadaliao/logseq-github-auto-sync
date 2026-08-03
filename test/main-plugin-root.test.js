@@ -21,6 +21,7 @@ function createContext(overrides = {}) {
 	const styles = [];
 	const intervalFns = [];
 	const documentListeners = [];
+	const hostDocumentListeners = [];
 	let readyPromise;
 	let mainUIVisible = false;
 	let showMainUICalls = 0;
@@ -67,6 +68,19 @@ function createContext(overrides = {}) {
 			},
 		},
 		window: {},
+		parent: {
+			document: {
+				addEventListener(type, handler, capture) {
+					hostDocumentListeners.push({ type, handler, capture, removed: false });
+				},
+				removeEventListener(type, handler, capture) {
+					const listener = hostDocumentListeners.find(
+						(item) => item.type === type && item.handler === handler && item.capture === capture && !item.removed,
+					);
+					if (listener) listener.removed = true;
+				},
+			},
+		},
 		logseq: {
 			settings: Object.assign(
 				{
@@ -136,6 +150,7 @@ function createContext(overrides = {}) {
 		uiItems,
 		intervalFns,
 		documentListeners,
+		hostDocumentListeners,
 		providedUis,
 		styles,
 		get mainUIVisible() {
@@ -170,6 +185,7 @@ function latestToolbar(uiItems) {
 		commands,
 		uiItems,
 		documentListeners,
+		hostDocumentListeners,
 		providedUis,
 		styles,
 		readyPromise,
@@ -267,16 +283,24 @@ function latestToolbar(uiItems) {
 		menuToolbar.item.template.includes("Open settings"),
 		"expected menu settings action",
 	);
+	assert.strictEqual(
+		documentListeners.length,
+		0,
+		"outside-click listener should not use the plugin iframe document",
+	);
+	const outsideClick = hostDocumentListeners.find(
+		(item) => item.type === "pointerdown" && item.capture === true && !item.removed,
+	);
+	assert(outsideClick, "expected outside-click listener on the Logseq host document");
+	outsideClick.handler({
+		composedPath() {
+			return [{ matches(selector) { return selector.includes(".github-auto-sync-dropdown"); } }];
+		},
+	});
 	assert(
-		menuToolbar.item.template.includes("github-auto-sync-backdrop") &&
-			menuToolbar.item.template.includes('data-on-click="githubAutoSyncClosePanel"'),
-		"expected toolbar menu to include an outside-click backdrop",
+		latestToolbar(uiItems).item.template.includes("github-auto-sync-dropdown-menu"),
+		"expected clicks inside the menu to keep it open",
 	);
-
-	const outsideClick = documentListeners.find(
-		(item) => item.type === "pointerdown",
-	);
-	assert(outsideClick, "expected outside-click menu dismissal listener");
 	outsideClick.handler({
 		target: {
 			closest() {
@@ -289,6 +313,7 @@ function latestToolbar(uiItems) {
 		null,
 		"expected outside click to close toolbar menu",
 	);
+	assert(outsideClick.removed, "expected host listener cleanup after closing the menu");
 
 	context.logseq.model.githubAutoSyncStatus();
 	const statusToolbar = latestToolbar(uiItems);
