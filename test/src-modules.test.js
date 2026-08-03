@@ -7,6 +7,7 @@ const path = require("path");
 const gitOps = require("../src/git/operations.js");
 const fileWalker = require("../src/file/walker.js");
 const ageCrypto = require("../src/crypto/age-crypto.js");
+const mergeCore = require("../scripts/sync-merge.js");
 
 function run(command, args, options = {}) {
   const result = childProcess.spawnSync(command, args, {
@@ -24,6 +25,12 @@ function write(file, content, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content, mode == null ? undefined : { mode });
 }
+
+const privateFile = { type: "file", hash: "same-content", mode: 0o600, size: 10 };
+const publicFile = { type: "file", hash: "same-content", mode: 0o644, size: 10 };
+const executableFile = { type: "file", hash: "same-content", mode: 0o755, size: 10 };
+assert(mergeCore.entriesEqual(privateFile, publicFile), "read/write permission differences should not cause conflicts");
+assert(!mergeCore.entriesEqual(publicFile, executableFile), "executable-bit changes should remain significant");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "logseq-src-modules-test-"));
 

@@ -71,11 +71,20 @@ function createContext(overrides = {}) {
 		parent: {
 			document: {
 				addEventListener(type, handler, capture) {
-					hostDocumentListeners.push({ type, handler, capture, removed: false });
+					hostDocumentListeners.push({
+						type,
+						handler,
+						capture,
+						removed: false,
+					});
 				},
 				removeEventListener(type, handler, capture) {
 					const listener = hostDocumentListeners.find(
-						(item) => item.type === type && item.handler === handler && item.capture === capture && !item.removed,
+						(item) =>
+							item.type === type &&
+							item.handler === handler &&
+							item.capture === capture &&
+							!item.removed,
 					);
 					if (listener) listener.removed = true;
 				},
@@ -289,16 +298,28 @@ function latestToolbar(uiItems) {
 		"outside-click listener should not use the plugin iframe document",
 	);
 	const outsideClick = hostDocumentListeners.find(
-		(item) => item.type === "pointerdown" && item.capture === true && !item.removed,
+		(item) =>
+			item.type === "pointerdown" && item.capture === true && !item.removed,
 	);
-	assert(outsideClick, "expected outside-click listener on the Logseq host document");
+	assert(
+		outsideClick,
+		"expected outside-click listener on the Logseq host document",
+	);
 	outsideClick.handler({
 		composedPath() {
-			return [{ matches(selector) { return selector.includes(".github-auto-sync-dropdown"); } }];
+			return [
+				{
+					matches(selector) {
+						return selector.includes(".github-auto-sync-dropdown");
+					},
+				},
+			];
 		},
 	});
 	assert(
-		latestToolbar(uiItems).item.template.includes("github-auto-sync-dropdown-menu"),
+		latestToolbar(uiItems).item.template.includes(
+			"github-auto-sync-dropdown-menu",
+		),
 		"expected clicks inside the menu to keep it open",
 	);
 	outsideClick.handler({
@@ -313,7 +334,10 @@ function latestToolbar(uiItems) {
 		null,
 		"expected outside click to close toolbar menu",
 	);
-	assert(outsideClick.removed, "expected host listener cleanup after closing the menu");
+	assert(
+		outsideClick.removed,
+		"expected host listener cleanup after closing the menu",
+	);
 
 	context.logseq.model.githubAutoSyncStatus();
 	const statusToolbar = latestToolbar(uiItems);

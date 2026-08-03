@@ -1,4 +1,4 @@
-"use strict";
+
 
 const crypto = require("crypto");
 const fs = require("fs");
@@ -76,7 +76,9 @@ function createManifest(root, options = {}) {
 
 function entriesEqual(left, right) {
   if (!left || !right) return !left && !right;
-  return left.type === right.type && left.hash === right.hash && left.mode === right.mode;
+  if (left.type !== right.type || left.hash !== right.hash) return false;
+  if (left.type !== "file") return true;
+  return Boolean(left.mode & 0o111) === Boolean(right.mode & 0o111);
 }
 
 function planThreeWayMerge(baseFiles, localFiles, remoteFiles) {

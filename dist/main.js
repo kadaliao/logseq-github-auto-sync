@@ -505,18 +505,31 @@
 
 	function eventIsInsidePopover(event) {
 		const selector = ".github-auto-sync-dropdown, .github-auto-sync-trigger";
-		const path = typeof event?.composedPath === "function" ? event.composedPath() : [];
-		if (path.some((node) => typeof node?.matches === "function" && node.matches(selector))) {
+		const path =
+			typeof event?.composedPath === "function" ? event.composedPath() : [];
+		if (
+			path.some(
+				(node) => typeof node?.matches === "function" && node.matches(selector),
+			)
+		) {
 			return true;
 		}
 
 		const target = event?.target;
-		return Boolean(target && typeof target.closest === "function" && target.closest(selector));
+		return Boolean(
+			target &&
+				typeof target.closest === "function" &&
+				target.closest(selector),
+		);
 	}
 
 	function detachOutsideClick() {
 		if (outsideClickDocument && outsideClickHandler) {
-			outsideClickDocument.removeEventListener("pointerdown", outsideClickHandler, true);
+			outsideClickDocument.removeEventListener(
+				"pointerdown",
+				outsideClickHandler,
+				true,
+			);
 		}
 		outsideClickDocument = null;
 		outsideClickHandler = null;
@@ -530,7 +543,8 @@
 		} catch (_error) {
 			hostDocument = null;
 		}
-		if (!hostDocument || typeof hostDocument.addEventListener !== "function") return;
+		if (!hostDocument || typeof hostDocument.addEventListener !== "function")
+			return;
 
 		outsideClickHandler = (event) => {
 			if (!popoverOpen || eventIsInsidePopover(event)) return;
