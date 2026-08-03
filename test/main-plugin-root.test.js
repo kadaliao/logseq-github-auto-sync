@@ -267,6 +267,11 @@ function latestToolbar(uiItems) {
 		menuToolbar.item.template.includes("Open settings"),
 		"expected menu settings action",
 	);
+	assert(
+		menuToolbar.item.template.includes("github-auto-sync-backdrop") &&
+			menuToolbar.item.template.includes('data-on-click="githubAutoSyncClosePanel"'),
+		"expected toolbar menu to include an outside-click backdrop",
+	);
 
 	const outsideClick = documentListeners.find(
 		(item) => item.type === "pointerdown",

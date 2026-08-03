@@ -534,11 +534,15 @@
 	}
 
 	function toolbarTemplate(dropdownHtml) {
+		const backdrop = dropdownHtml
+			? '<span class="github-auto-sync-backdrop" data-on-click="githubAutoSyncClosePanel"></span>'
+			: "";
 		return (
 			'<span class="github-auto-sync-toolbar">' +
 			'<a class="button github-auto-sync-trigger" data-on-click="githubAutoSyncMenu" title="GitHub Auto Sync: status and actions">' +
 			'<i class="ti ti-brand-github github-auto-sync-icon"></i>' +
 			"</a>" +
+			backdrop +
 			(dropdownHtml || "") +
 			"</span>"
 		);
@@ -832,6 +836,12 @@
           }
           .github-auto-sync-icon {
             font-size: 18px;
+          }
+          .github-auto-sync-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 9998;
+            background: transparent;
           }
           .github-auto-sync-dropdown {
             box-sizing: border-box;
