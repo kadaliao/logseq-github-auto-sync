@@ -166,6 +166,16 @@ Blocks sync if high-confidence secrets are found in unencrypted files:
 - Slack tokens
 - Generic `api_key`, `secret`, `password` patterns (16+ chars)
 
+### Skipping false positives
+
+The detector is heuristic, so it can flag content that isn't actually a secret. Instead of tuning every edge case, you can opt a page out of scanning entirely by adding a `scan-ignored` tag. A file is skipped when its content contains either:
+
+- `tags:: scan-ignored` (Logseq page property)
+- `#scan-ignored` (inline tag)
+
+The match is case-insensitive. Scanning continues normally for every other file, so real secrets are still caught. Only use this on pages you've confirmed are safe to sync unencrypted.
+
+
 ## Requirements
 
 - **Logseq** 0.8.0+
@@ -190,6 +200,7 @@ No graph files or GitHub commits were changed. Open the `report.json` path shown
 ### "Remaining likely secrets"
 
 Tag the file with `tags:: encrypted` or manually encrypt it.
+If it's a false positive on content that is safe to sync unencrypted, add `tags:: scan-ignored` (or `#scan-ignored`) to skip scanning for that page.
 
 ### Large files not uploading
 
