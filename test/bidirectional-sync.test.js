@@ -105,6 +105,33 @@ try {
   assert(merged.includes("last: device A"));
 
   sync(graphB);
+
+  const safetyFiles = Array.from({ length: 25 }, (_, index) => `pages/Safety-${index}.md`);
+  safetyFiles.forEach((rel, index) => write(path.join(graphA, rel), `- protected ${index}\n`));
+  sync(graphA);
+  sync(graphB);
+  const remoteHeadBeforeMassDeletion = run("git", ["--git-dir", remote, "rev-parse", "master"]).stdout.trim();
+  safetyFiles.forEach((rel) => fs.rmSync(path.join(graphB, rel)));
+  const massDeletionSync = sync(graphB, { allowFailure: true });
+  assert.strictEqual(massDeletionSync.status, 5);
+  assert.match(massDeletionSync.stderr, /mass deletion blocked/);
+  assert.match(massDeletionSync.stderr, /No graph files or GitHub commits were changed/);
+  assert.strictEqual(run("git", ["--git-dir", remote, "rev-parse", "master"]).stdout.trim(), remoteHeadBeforeMassDeletion);
+  safetyFiles.forEach((rel, index) => write(path.join(graphB, rel), `- protected ${index}\n`));
+
+  const stagingB = path.join(graphB, ".logseq-github-auto-sync", "sync-repo");
+  run("git", ["rm", "--", ...safetyFiles], { cwd: stagingB });
+  run("git", ["commit", "-m", "simulate remote mass deletion"], { cwd: stagingB });
+  const remoteMassDeletionCommit = run("git", ["rev-parse", "HEAD"], { cwd: stagingB }).stdout.trim();
+  run("git", ["push", "origin", "master"], { cwd: stagingB });
+  const pullMassDeletionSync = sync(graphA, { allowFailure: true });
+  assert.strictEqual(pullMassDeletionSync.status, 5);
+  assert.match(pullMassDeletionSync.stderr, /mass deletion blocked/);
+  safetyFiles.forEach((rel) => assert(fs.existsSync(path.join(graphA, rel)), `${rel} must survive blocked remote deletion`));
+  run("git", ["revert", "--no-edit", remoteMassDeletionCommit], { cwd: stagingB });
+  run("git", ["push", "origin", "master"], { cwd: stagingB });
+  sync(graphA);
+
   write(path.join(graphA, "pages", "Conflict.md"), "- value: device A\n");
   write(path.join(graphB, "pages", "Conflict.md"), "- value: device B\n");
   sync(graphB);

@@ -547,6 +547,25 @@ function latestToolbar(uiItems) {
 		"expected sync history panel to distinguish warning entries",
 	);
 
+	const massDeletion = createContext({
+		fetchResult: {
+			exitCode: 5,
+			stdout: "",
+			stderr:
+				"mass deletion blocked for saved baseline: 1942/1946 files (100%) would be deleted. No graph files or GitHub commits were changed.",
+		},
+	});
+	await massDeletion.readyPromise;
+	massDeletion.context.logseq.model.githubAutoSyncNow();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	massDeletion.context.logseq.model.githubAutoSyncHistory();
+	assert(
+		latestToolbar(massDeletion.uiItems).item.template.includes(
+			"Sync stopped before changing the graph or GitHub",
+		) && massDeletion.messages.some((item) => item.type === "warning"),
+		"expected mass deletion protection to be visible as a warning",
+	);
+
 	const failed = createContext({
 		fetchResult: {
 			exitCode: 1,

@@ -103,6 +103,7 @@ The toolbar has one 🔒 entry. Click it to open the status panel with current s
 ### Auto Sync
 
 Enable in settings:
+
 - **Enable timed auto sync**: ✅
 - **Sync interval minutes**: `15` (sync every 15 minutes)
 - **Sync after plugin starts**: Optional
@@ -132,6 +133,7 @@ GitHub Auto Sync: show encryption status
 ```
 
 Shows:
+
 - Last sync time
 - Files that will be encrypted
 - Any detected secrets
@@ -185,6 +187,10 @@ ls -l ~/.config/logseq-github-auto-sync/
 
 Both devices changed the same content. The helper stops before changing the graph or GitHub and writes a private report under `.logseq-github-auto-sync/conflicts/`. Reconcile the listed file in Logseq and retry. Do not delete `baseline-v1.json`; it is required to distinguish edits from deletions.
 
+### "mass deletion blocked"
+
+The merged result would delete a high-risk number or percentage of files. The helper stopped before changing the graph or GitHub. Do not retry repeatedly: stop auto sync, inspect `.logseq-github-auto-sync/rollbacks/`, and compare the affected devices and remote history.
+
 ### "Remaining likely secrets" error
 
 The secret scanner found high-confidence secrets in untagged files.
@@ -192,6 +198,7 @@ The secret scanner found high-confidence secrets in untagged files.
 **Fix**: Add `tags:: encrypted` to the note, or manually encrypt the file.
 
 If it's a false positive, you can:
+
 1. Tag the file with `encrypted`
 2. Move it outside `pages/`, `journals/`, or `assets/`
 
@@ -254,7 +261,7 @@ cat ~/.config/logseq-github-auto-sync/alice-recipients.txt >> ~/.config/logseq-g
 cat ~/.config/logseq-github-auto-sync/bob-recipients.txt >> ~/.config/logseq-github-auto-sync/recipients.txt
 ```
 
-3. Set `recipientsPath` in plugin settings to `~/.config/logseq-github-auto-sync/recipients-team.txt`
+1. Set `recipientsPath` in plugin settings to `~/.config/logseq-github-auto-sync/recipients-team.txt`
 
 ### Plugin Auto-Start (macOS)
 

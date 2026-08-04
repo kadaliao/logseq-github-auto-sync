@@ -266,6 +266,19 @@
 		const lower = raw.toLowerCase();
 		const detail = raw.slice(0, 180);
 
+		if (lower.includes("mass deletion blocked")) {
+			return {
+				status: "warning",
+				icon: "⚠",
+				label: "Mass deletion blocked",
+				summary:
+					"Sync stopped before changing the graph or GitHub because too many files would be deleted.",
+				detail,
+				notifyType: "warning",
+				quietAuto: false,
+			};
+		}
+
 		if (lower.includes("sync conflicts detected")) {
 			return {
 				status: "warning",

@@ -108,6 +108,8 @@ Encrypted notes are stored as ASCII-armored age text, so GitHub can render the e
 
 Each sync snapshots the local graph, fetches and decrypts the latest remote snapshot, and compares both sides with the last successful baseline. Remote-only and local-only changes are combined, non-overlapping text edits are merged, and remote deletions are applied only when the local copy is unchanged. A same-file conflict stops the entire operation before graph files are changed or a commit is pushed.
 
+A mass-deletion circuit breaker compares the merged result with the saved baseline, local graph, and GitHub snapshot. High-risk deletion batches stop before any local mutation or push; inspect the affected device and backups instead of retrying blindly.
+
 When upgrading from `v0.2.x`, the first sync may request a baseline because older releases did not record one. Adopt the current remote commit as the comparison baseline without changing either side:
 
 ```bash
@@ -136,7 +138,7 @@ The normal panel and history stay focused on **two-way GitHub sync**. The full h
 ## Settings
 
 | Setting | Default | Description |
-|---------|---------|-------------|
+| --------- | --------- | ------------- |
 | `repoUrl` | (required) | GitHub repository URL |
 | `encryptedTags` | `encrypted, secret` | Tags that trigger encryption |
 | `agePath` | `age` | age command or path |
@@ -176,6 +178,7 @@ Blocks sync if high-confidence secrets are found in unencrypted files:
 ## Troubleshooting
 
 ### "Sync server is not reachable"
+
 ```bash
 node ~/logseq-github-auto-sync/scripts/sync-server.js
 ```
@@ -185,9 +188,11 @@ node ~/logseq-github-auto-sync/scripts/sync-server.js
 No graph files or GitHub commits were changed. Open the `report.json` path shown in the last sync log, reconcile the listed paths in Logseq, and run sync again. The local graph, remote commit, and prior baseline remain available.
 
 ### "Remaining likely secrets"
+
 Tag the file with `tags:: encrypted` or manually encrypt it.
 
 ### Large files not uploading
+
 ```bash
 brew install git-lfs
 git lfs install

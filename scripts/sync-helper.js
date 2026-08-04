@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-"use strict";
+
 
 const fs = require("fs");
 const os = require("os");
@@ -87,7 +87,7 @@ function parseArgs(argv) {
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd || process.cwd(),
-    encoding: Object.prototype.hasOwnProperty.call(options, "encoding") ? options.encoding : "utf8",
+    encoding: Object.hasOwn(options, "encoding") ? options.encoding : "utf8",
     maxBuffer: options.maxBuffer || 20 * 1024 * 1024,
     env: Object.assign({}, process.env, options.env || {}),
     input: options.input
@@ -420,6 +420,7 @@ function buildMergedSnapshot(
   }
 
   return {
+    baseFiles,
     localFiles,
     remoteFiles,
     mergedFiles: mergeCore.createManifest(mergedRoot, { ignoredPaths }),
@@ -428,6 +429,18 @@ function buildMergedSnapshot(
     deleted,
     autoMerged
   };
+}
+
+function assertSafeSnapshotTransition(label, beforeFiles, afterFiles) {
+  const risk = mergeCore.deletionRisk(beforeFiles, afterFiles);
+  if (!risk.blocked) return;
+  const percent = Math.round(risk.deletedRatio * 100);
+  const preview = risk.deletedPaths.slice(0, 12).join(", ");
+  fail(
+    `mass deletion blocked for ${label}: ${risk.deletedCount}/${risk.beforeCount} files (${percent}%) would be deleted` +
+      `${preview ? `: ${preview}` : ""}. No graph files or GitHub commits were changed.`,
+    5
+  );
 }
 
 function applyMergedSnapshot(graphRoot, mergedRoot, localFiles, mergedFiles, stateRoot) {
@@ -923,6 +936,9 @@ function commandSync(cfg) {
       remoteFilesAll,
       ignoredPaths
     );
+    if (baseline) assertSafeSnapshotTransition("saved baseline", mergeResult.baseFiles, mergeResult.mergedFiles);
+    assertSafeSnapshotTransition("local graph", mergeResult.localFiles, mergeResult.mergedFiles);
+    assertSafeSnapshotTransition("GitHub snapshot", mergeResult.remoteFiles, mergeResult.mergedFiles);
     const applyResult = applyMergedSnapshot(
       graphRoot,
       mergedRoot,

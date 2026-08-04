@@ -103,6 +103,7 @@ GitHub Auto Sync: encrypted sync now
 ### 自动同步
 
 在设置中启用：
+
 - **启用定时自动同步**：✅
 - **同步间隔（分钟）**：`15`（每 15 分钟同步一次）
 - **插件启动后同步**：可选
@@ -132,6 +133,7 @@ GitHub Auto Sync: show encryption status
 ```
 
 显示内容：
+
 - 上次同步时间
 - 将要加密的文件列表
 - 检测到的敏感信息
@@ -185,6 +187,10 @@ ls -l ~/.config/logseq-github-auto-sync/
 
 两台设备修改了同一内容。helper 会在改动图库或 GitHub 前停止，并在 `.logseq-github-auto-sync/conflicts/` 下写入私有报告。在 Logseq 中处理报告列出的文件后重试。不要删除 `baseline-v1.json`，同步需要它来区分修改和删除。
 
+### "mass deletion blocked"
+
+合并结果将删除高风险数量或比例的文件。helper 已在修改图谱或 GitHub 前停止。不要反复重试：先停用自动同步，检查 `.logseq-github-auto-sync/rollbacks/`，并比较异常设备与远端历史。
+
 ### "发现未加密的敏感信息" 错误
 
 敏感信息扫描器在未标记的文件中发现了高置信度敏感信息。
@@ -192,6 +198,7 @@ ls -l ~/.config/logseq-github-auto-sync/
 **解决方法**：使用 `tags:: encrypted` 标记文件，或手动加密该文件。
 
 如果误报：
+
 1. 使用 `encrypted` 标签标记文件
 2. 将文件移到 `pages/`、`journals/` 或 `assets/` 之外
 
@@ -254,7 +261,7 @@ cat ~/.config/logseq-github-auto-sync/alice-recipients.txt >> ~/.config/logseq-g
 cat ~/.config/logseq-github-auto-sync/bob-recipients.txt >> ~/.config/logseq-github-auto-sync/recipients.txt
 ```
 
-3. 在插件设置中将 `recipientsPath` 设置为 `~/.config/logseq-github-auto-sync/recipients-team.txt`
+1. 在插件设置中将 `recipientsPath` 设置为 `~/.config/logseq-github-auto-sync/recipients-team.txt`
 
 ### 插件自动启动（macOS）
 
